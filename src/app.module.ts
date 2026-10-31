@@ -6,6 +6,7 @@ import { AuthModule } from './auth/authModule.js';
 import { SanitizeMiddleware } from './middleware/sanitizeMiddleware.js';
 import { KycModule } from './kyc/kycModule.js';
 import { StorageModule } from './storage/storageModule.js';
+import { PropertyModule } from './property/propertyModule.js';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { StorageModule } from './storage/storageModule.js';
     UserModule,
     KycModule,
     StorageModule,
+    PropertyModule,
   ],
 })
 export class AppModule implements NestModule {
