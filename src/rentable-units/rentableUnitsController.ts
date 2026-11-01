@@ -11,11 +11,18 @@ export class RentableUnitsController {
   constructor(private readonly rentableUnitsService: RentableUnitsService) {}
 
   @Get()
-  listAll(@Query('propertyId') propertyId?: string, @Query() pagination?: PaginationDto) {
+  listAll(
+    @Query('propertyId') propertyId?: string,
+    @Query('unitType') unitType?: string,
+    @Query('pricingModel') pricingModel?: string,
+    @Query('minPrice') minPrice?: string,
+    @Query('maxPrice') maxPrice?: string,
+    @Query() pagination?: PaginationDto,
+  ) {
     if (propertyId) {
-      return this.rentableUnitsService.listByProperty(propertyId, pagination);
+      return this.rentableUnitsService.listByProperty(propertyId, pagination, { unitType, pricingModel, minPrice: minPrice ? Number(minPrice) : undefined, maxPrice: maxPrice ? Number(maxPrice) : undefined });
     }
-    return this.rentableUnitsService.listByProperty(propertyId as any, pagination);
+    return this.rentableUnitsService.listAll(pagination, { unitType, pricingModel, minPrice: minPrice ? Number(minPrice) : undefined, maxPrice: maxPrice ? Number(maxPrice) : undefined });
   }
 
   @Get('mine')

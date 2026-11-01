@@ -39,6 +39,8 @@ export class RentableUnitsService {
   async create(userId: string, dto: CreateRentableUnitDto) {
     const property = await this.getPropertyWithOwnership(dto.propertyId, userId);
     this.validateUnitTypeForProperty(dto.unitType, property.property_type);
+    if (dto.priceAmount < 0) throw new BadRequestException('priceAmount must be >= 0');
+    if (dto.capacity < 1) throw new BadRequestException('capacity must be > 0');
 
     const result = await this.db.query(
       `INSERT INTO public.rentable_units (property_id, name, unit_type, pricing_model, price_amount, capacity, bedrooms, bathrooms, area_sqm, status)
@@ -60,16 +62,74 @@ export class RentableUnitsService {
     return result.rows[0];
   }
 
-  async listByProperty(propertyId: string, pagination?: PaginationDto): Promise<PaginatedResult<any>> {
+  async listByProperty(
+    propertyId: string,
+    pagination?: PaginationDto,
+    filters?: { unitType?: string; pricingModel?: string; minPrice?: number; maxPrice?: number },
+  ): Promise<PaginatedResult<any>> {
     const { page, limit, offset } = getPaginationParams(pagination?.page, pagination?.limit);
     const prop = await this.db.query(`SELECT property_id FROM public.properties WHERE property_id = $1 AND archived_at IS NULL`, [propertyId]);
     if (!prop.rows[0]) throw new NotFoundException('Property not found');
 
-    const count = await this.db.query(`SELECT COUNT(*)::int as total FROM public.rentable_units WHERE property_id = $1 AND archived_at IS NULL`, [propertyId]);
+    const conditions: string[] = ['ru.property_id = $1', 'ru.archived_at IS NULL'];
+    const params: any[] = [propertyId];
+    let idx = 2;
+    if (filters?.unitType) {
+      conditions.push(`ru.unit_type = $${idx++}`);
+      params.push(filters.unitType);
+    }
+    if (filters?.pricingModel) {
+      conditions.push(`ru.pricing_model = $${idx++}`);
+      params.push(filters.pricingModel);
+    }
+    if (filters?.minPrice !== undefined && filters?.minPrice !== null) {
+      conditions.push(`ru.price_amount >= $${idx++}`);
+      params.push(filters.minPrice);
+    }
+    if (filters?.maxPrice !== undefined && filters?.maxPrice !== null) {
+      conditions.push(`ru.price_amount <= $${idx++}`);
+      params.push(filters.maxPrice);
+    }
+
+    const count = await this.db.query(`SELECT COUNT(*)::int as total FROM public.rentable_units ru WHERE ${conditions.join(' AND ')}`, params);
     const totalItems = count.rows[0]?.total || 0;
     const result = await this.db.query(
-      `SELECT * FROM public.rentable_units WHERE property_id = $1 AND archived_at IS NULL ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
-      [propertyId, limit, offset],
+      `SELECT ru.*, p.name as property_name FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')} ORDER BY ru.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
+      [...params, limit, offset],
+    );
+    return paginate(result.rows, totalItems, page, limit);
+  }
+
+  async listAll(
+    pagination?: PaginationDto,
+    filters?: { unitType?: string; pricingModel?: string; minPrice?: number; maxPrice?: number },
+  ): Promise<PaginatedResult<any>> {
+    const { page, limit, offset } = getPaginationParams(pagination?.page, pagination?.limit);
+    const conditions: string[] = ['ru.archived_at IS NULL', 'p.archived_at IS NULL'];
+    const params: any[] = [];
+    let idx = 1;
+    if (filters?.unitType) {
+      conditions.push(`ru.unit_type = $${idx++}`);
+      params.push(filters.unitType);
+    }
+    if (filters?.pricingModel) {
+      conditions.push(`ru.pricing_model = $${idx++}`);
+      params.push(filters.pricingModel);
+    }
+    if (filters?.minPrice !== undefined && filters?.minPrice !== null) {
+      conditions.push(`ru.price_amount >= $${idx++}`);
+      params.push(filters.minPrice);
+    }
+    if (filters?.maxPrice !== undefined && filters?.maxPrice !== null) {
+      conditions.push(`ru.price_amount <= $${idx++}`);
+      params.push(filters.maxPrice);
+    }
+
+    const count = await this.db.query(`SELECT COUNT(*)::int as total FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')}`, params);
+    const totalItems = count.rows[0]?.total || 0;
+    const result = await this.db.query(
+      `SELECT ru.*, p.name as property_name FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')} ORDER BY ru.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
+      [...params, limit, offset],
     );
     return paginate(result.rows, totalItems, page, limit);
   }
@@ -114,6 +174,8 @@ export class RentableUnitsService {
     if (dto.unitType) {
       this.validateUnitTypeForProperty(dto.unitType, unit.property_type);
     }
+    if (dto.priceAmount !== undefined && dto.priceAmount < 0) throw new BadRequestException('priceAmount must be >= 0');
+    if (dto.capacity !== undefined && dto.capacity < 1) throw new BadRequestException('capacity must be > 0');
 
     const fields: string[] = [];
     const values: any[] = [];
