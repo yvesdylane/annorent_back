@@ -7,6 +7,7 @@ import { SanitizeMiddleware } from './middleware/sanitizeMiddleware.js';
 import { KycModule } from './kyc/kycModule.js';
 import { StorageModule } from './storage/storageModule.js';
 import { PropertyModule } from './property/propertyModule.js';
+import { RentableUnitsModule } from './rentable-units/rentableUnitsModule.js';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { PropertyModule } from './property/propertyModule.js';
     KycModule,
     StorageModule,
     PropertyModule,
+    RentableUnitsModule,
   ],
 })
 export class AppModule implements NestModule {

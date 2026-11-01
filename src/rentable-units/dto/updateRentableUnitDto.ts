@@ -1,0 +1,51 @@
+import { IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import { PricingModelDto, UnitStatusDto, UnitTypeDto } from './createRentableUnitDto.js';
+
+export class UpdateRentableUnitDto {
+  @IsString()
+  @IsOptional()
+  name?: string;
+
+  @IsEnum(UnitTypeDto)
+  @IsOptional()
+  unitType?: UnitTypeDto;
+
+  @IsEnum(PricingModelDto)
+  @IsOptional()
+  pricingModel?: PricingModelDto;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  @Type(() => Number)
+  priceAmount?: number;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(1)
+  @Type(() => Number)
+  capacity?: number;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  @Type(() => Number)
+  bedrooms?: number;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  @Type(() => Number)
+  bathrooms?: number;
+
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  @Type(() => Number)
+  areaSqm?: number;
+
+  @IsEnum(UnitStatusDto)
+  @IsOptional()
+  status?: UnitStatusDto;
+}
