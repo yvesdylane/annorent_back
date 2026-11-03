@@ -8,6 +8,8 @@ import { KycModule } from './kyc/kycModule.js';
 import { StorageModule } from './storage/storageModule.js';
 import { PropertyModule } from './property/propertyModule.js';
 import { RentableUnitsModule } from './rentable-units/rentableUnitsModule.js';
+import { MediaModule } from './media/mediaModule.js';
+import { BookingsModule } from './bookings/bookingsModule.js';
 
 @Module({
   imports: [
@@ -24,6 +26,8 @@ import { RentableUnitsModule } from './rentable-units/rentableUnitsModule.js';
     StorageModule,
     PropertyModule,
     RentableUnitsModule,
+    MediaModule,
+    BookingsModule,
   ],
 })
 export class AppModule implements NestModule {
