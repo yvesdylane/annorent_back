@@ -10,6 +10,15 @@ import helmet from 'helmet';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.use(helmet());
+  // Browsers never call this API directly: the web app talks to it from its
+  // server (Next.js BFF). CORS is only opened for origins listed explicitly.
+  const webOrigins = (process.env.WEB_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (webOrigins.length > 0) {
+    app.enableCors({ origin: webOrigins, credentials: true });
+  }
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

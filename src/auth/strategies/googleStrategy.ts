@@ -7,8 +7,10 @@ import { AuthService } from '../authService.js';
 export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
   constructor(private readonly authService: AuthService) {
     super({
-      clientID: process.env.GOOGLE_CLIENT_ID || '',
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+      // Placeholders keep the app booting when Google sign-in isn't configured;
+      // /auth/google then fails at Google instead of crashing the whole API.
+      clientID: process.env.GOOGLE_CLIENT_ID || 'google-oauth-not-configured',
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET || 'google-oauth-not-configured',
       callbackURL: process.env.GOOGLE_CALLBACK_URL || 'http://localhost:3000/auth/google/callback',
       scope: ['email', 'profile'],
     });
