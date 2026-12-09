@@ -1,28 +1,24 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwtAuthGuard.js';
 import { RequireVerifiedOwnerGuard } from '../auth/guards/requireVerifiedOwnerGuard.js';
 import { RentableUnitsService } from './rentableUnitsService.js';
 import { CreateRentableUnitDto } from './dto/createRentableUnitDto.js';
 import { UpdateRentableUnitDto } from './dto/updateRentableUnitDto.js';
 import { PaginationDto } from '../common/dto/pagination.dto.js';
+import { ListRentableUnitsDto } from './dto/listRentableUnitsDto.js';
 
 @Controller('rentable-units')
 export class RentableUnitsController {
   constructor(private readonly rentableUnitsService: RentableUnitsService) {}
 
   @Get()
-  listAll(
-    @Query('propertyId') propertyId?: string,
-    @Query('unitType') unitType?: string,
-    @Query('pricingModel') pricingModel?: string,
-    @Query('minPrice') minPrice?: string,
-    @Query('maxPrice') maxPrice?: string,
-    @Query() pagination?: PaginationDto,
-  ) {
+  listAll(@Query() query: ListRentableUnitsDto) {
+    const { propertyId, unitType, pricingModel, minPrice, maxPrice, city } = query;
+    const filters = { unitType, pricingModel, minPrice, maxPrice, city };
     if (propertyId) {
-      return this.rentableUnitsService.listByProperty(propertyId, pagination, { unitType, pricingModel, minPrice: minPrice ? Number(minPrice) : undefined, maxPrice: maxPrice ? Number(maxPrice) : undefined });
+      return this.rentableUnitsService.listByProperty(propertyId, query, filters);
     }
-    return this.rentableUnitsService.listAll(pagination, { unitType, pricingModel, minPrice: minPrice ? Number(minPrice) : undefined, maxPrice: maxPrice ? Number(maxPrice) : undefined });
+    return this.rentableUnitsService.listAll(query, filters);
   }
 
   @Get('mine')
@@ -33,8 +29,8 @@ export class RentableUnitsController {
   }
 
   @Get(':id')
-  getById(@Param('id') id: string) {
-    return this.rentableUnitsService.getById(id);
+  getById(@Param('id', ParseUUIDPipe) id: string) {
+    return this.rentableUnitsService.getPublicById(id);
   }
 
   @Post()
