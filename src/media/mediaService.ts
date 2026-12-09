@@ -2,6 +2,9 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { DatabaseService } from '../db/databaseService.js';
 import { LocalStorageService } from '../storage/localStorageService.js';
 
+// 10 MB per photo or short clip; larger uploads belong in a processing pipeline.
+const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+
 @Injectable()
 export class MediaService {
   constructor(private readonly db: DatabaseService, private readonly storage: LocalStorageService) {}
@@ -61,7 +64,7 @@ export class MediaService {
 
     const mediaType = (type as any) || this.getMediaType(file.mimetype);
     const subdir = propertyId ? `properties/${propertyId}` : `units/${unitId}`;
-    const uploaded = await this.storage.uploadFile({ file, subdir, maxSizeBytes: Number.MAX_SAFE_INTEGER });
+    const uploaded = await this.storage.uploadFile({ file, subdir, maxSizeBytes: MAX_MEDIA_BYTES, allowedMimeTypes: allowed });
 
     const result = await this.db.query(
       `INSERT INTO public.media (property_id, unit_id, type, storage_key, status, position)

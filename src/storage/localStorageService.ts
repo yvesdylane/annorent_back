@@ -1,7 +1,20 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+
+const DEFAULT_ALLOWED = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+
+// Content types for files served back from local storage, keyed by extension.
+const CONTENT_TYPES: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.pdf': 'application/pdf',
+};
 
 @Injectable()
 export class LocalStorageService {
@@ -15,16 +28,16 @@ export class LocalStorageService {
     file: Express.Multer.File;
     subdir: string;
     maxSizeBytes?: number;
+    allowedMimeTypes?: string[];
   }): Promise<{ relativePath: string; absolutePath: string; filename: string }> {
-    const { file, subdir, maxSizeBytes = 1500000 } = options;
-    if (!file) throw new Error('No file provided');
+    const { file, subdir, maxSizeBytes = 1500000, allowedMimeTypes = DEFAULT_ALLOWED } = options;
+    if (!file) throw new BadRequestException('No file provided');
     if (file.size > maxSizeBytes) {
-      throw new Error(`File too large. Max size is ${Math.round(maxSizeBytes / 1024)}KB`);
+      throw new BadRequestException(`File too large. Max size is ${Math.round(maxSizeBytes / 1024)}KB`);
     }
 
-    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (!allowed.includes(file.mimetype)) {
-      throw new Error('Invalid file type. Only JPG, PNG, WEBP are allowed');
+    if (!allowedMimeTypes.includes(file.mimetype)) {
+      throw new BadRequestException(`Invalid file type. Allowed: ${allowedMimeTypes.join(', ')}`);
     }
 
     const dir = path.join(this.uploadsRoot, subdir);
@@ -51,6 +64,15 @@ export class LocalStorageService {
   }
 
   getAbsolutePath(relativePath: string): string {
-    return path.join(this.uploadsRoot, relativePath);
+    const absolutePath = path.resolve(this.uploadsRoot, relativePath);
+    // A stored key must never resolve outside the uploads folder.
+    if (!absolutePath.startsWith(this.uploadsRoot + path.sep)) {
+      throw new Error('Invalid storage path');
+    }
+    return absolutePath;
+  }
+
+  contentTypeFor(relativePath: string): string {
+    return CONTENT_TYPES[path.extname(relativePath).toLowerCase()] ?? 'application/octet-stream';
   }
 }
