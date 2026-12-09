@@ -3,6 +3,8 @@ import { DatabaseService } from '../db/databaseService.js';
 import { LocalStorageService } from '../storage/localStorageService.js';
 import * as sharp from 'sharp';
 
+const KYC_MIME_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'];
+
 @Injectable()
 export class KycService {
   constructor(private readonly db: DatabaseService, private readonly storage: LocalStorageService) {}
@@ -98,7 +100,7 @@ export class KycService {
         );
         const submission = result.rows[0];
         const upload = async (file: Express.Multer.File, type: string) => {
-          const uploaded = await this.storage.uploadFile({ file, subdir: `kyc/${userId}/${submission.id}`, maxSizeBytes: 1500000 });
+          const uploaded = await this.storage.uploadFile({ file, subdir: `kyc/${userId}/${submission.id}`, maxSizeBytes: 1500000, allowedMimeTypes: KYC_MIME_TYPES });
           await client.query(
             `INSERT INTO public.kyc_documents (submission_id, type, storage_path, mime_type, size_bytes) VALUES ($1,$2,$3,$4,$5)`,
             [submission.id, type, uploaded.relativePath, file.mimetype, file.size],
@@ -171,7 +173,7 @@ export class KycService {
         );
         const submission = result.rows[0];
         const upload = async (file: Express.Multer.File, type: string) => {
-          const uploaded = await this.storage.uploadFile({ file, subdir: `kyc/${userId}/${submission.id}`, maxSizeBytes: 1500000 });
+          const uploaded = await this.storage.uploadFile({ file, subdir: `kyc/${userId}/${submission.id}`, maxSizeBytes: 1500000, allowedMimeTypes: KYC_MIME_TYPES });
           await client.query(
             `INSERT INTO public.kyc_documents (submission_id, type, storage_path, mime_type, size_bytes) VALUES ($1,$2,$3,$4,$5)`,
             [submission.id, type, uploaded.relativePath, file.mimetype, file.size],
@@ -232,6 +234,7 @@ export class KycService {
       file,
       subdir: `kyc/${userId}/${submissionId}`,
       maxSizeBytes: 1500000,
+      allowedMimeTypes: KYC_MIME_TYPES,
     });
 
     const result = await this.db.query(

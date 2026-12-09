@@ -43,11 +43,8 @@ export class MediaController {
     const storage = this.mediaService.getStorageService();
     const absPath = storage.getAbsolutePath(result.rows[0].storage_key);
     if (!fs.existsSync(absPath)) return res.status(404).send('File not found');
-    if (result.rows[0].type === 'video') {
-      res.setHeader('Content-Type', 'video/mp4');
-    } else {
-      res.setHeader('Content-Type', 'image/jpeg');
-    }
+    res.setHeader('Content-Type', storage.contentTypeFor(result.rows[0].storage_key));
+    res.setHeader('Cache-Control', 'public, max-age=86400');
     const stream = fs.createReadStream(absPath);
     return stream.pipe(res);
   }
