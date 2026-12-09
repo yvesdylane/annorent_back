@@ -16,11 +16,25 @@ const CONTENT_TYPES: Record<string, string> = {
   '.pdf': 'application/pdf',
 };
 
+// Extension of the stored file, taken from the validated MIME type rather than
+// the client's filename (so "photo.html" sent as image/jpeg is stored as .jpg).
+const EXTENSIONS: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'application/pdf': '.pdf',
+};
+
 @Injectable()
 export class LocalStorageService {
-  private uploadsRoot = path.join(process.cwd(), 'uploads');
+  private readonly uploadsRoot: string;
 
   constructor() {
+    // UPLOADS_ROOT lets tests (or a deployment) put files elsewhere.
+    this.uploadsRoot = path.resolve(process.env.UPLOADS_ROOT || path.join(process.cwd(), 'uploads'));
     fs.mkdirSync(this.uploadsRoot, { recursive: true });
   }
 
@@ -43,7 +57,7 @@ export class LocalStorageService {
     const dir = path.join(this.uploadsRoot, subdir);
     fs.mkdirSync(dir, { recursive: true });
 
-    const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
+    const ext = EXTENSIONS[file.mimetype] ?? (path.extname(file.originalname).toLowerCase() || '.bin');
     const filename = `${crypto.randomUUID()}${ext}`;
     const absolutePath = path.join(dir, filename);
     fs.writeFileSync(absolutePath, file.buffer);
@@ -54,7 +68,7 @@ export class LocalStorageService {
 
   async deleteFile(relativePath: string): Promise<void> {
     try {
-      const absolutePath = path.join(this.uploadsRoot, relativePath);
+      const absolutePath = this.getAbsolutePath(relativePath);
       if (fs.existsSync(absolutePath)) {
         fs.unlinkSync(absolutePath);
       }
