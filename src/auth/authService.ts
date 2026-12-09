@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { UserService } from '../users/userService.js';
 import { DatabaseService } from '../db/databaseService.js';
 import { jwtConstants } from './constants.js';
@@ -57,20 +57,68 @@ export class AuthService {
     return { user: this.userService.toPublicUser(user), accessToken, refreshToken };
   }
 
-  async refresh(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+  /**
+   * Rotates a refresh token. The token must verify AND match a stored,
+   * unrevoked, unexpired row: a revoked token (logged out, already rotated)
+   * is refused even though its signature is still valid. Presenting a token
+   * that verifies but matches no live row revokes every session of that user,
+   * since it means an old token is being replayed.
+   */
+  async refresh(refreshToken: string): Promise<{ user: PublicUser; accessToken: string; refreshToken: string }> {
+    const payload = this.verifyRefreshToken(refreshToken);
+    const live = await this.findLiveRefreshToken(payload.sub, refreshToken);
+    if (!live) {
+      await this.revokeRefreshTokensForUser(payload.sub);
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+    const user = await this.userService.findById(payload.sub);
+    if (!user) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+    const tokens = await this.issueTokens(user);
+    return { user: this.userService.toPublicUser(user), ...tokens };
+  }
+
+  /** Revokes the presented refresh token. Idempotent: an unknown or expired token is not an error. */
+  async logout(refreshToken: string): Promise<{ message: string }> {
+    let payload: { sub: string } | null = null;
     try {
-      const payload = this.jwtService.verify(refreshToken, { secret: jwtConstants.refreshSecret });
-      const user = await this.userService.findById(payload.sub);
-      if (!user) {
-        throw new UnauthorizedException();
-      }
-      const tokens = await this.issueTokens(user);
-      await this.revokeRefreshTokensForUser(user.userId);
-      await this.storeRefreshToken(user.userId, tokens.refreshToken);
-      return tokens;
+      payload = this.verifyRefreshToken(refreshToken);
+    } catch {
+      return { message: 'Logged out' };
+    }
+    const live = await this.findLiveRefreshToken(payload.sub, refreshToken);
+    if (live) {
+      await this.db.query(`UPDATE public.refresh_tokens SET revoked_at = now() WHERE token_id = $1`, [live]);
+    }
+    return { message: 'Logged out' };
+  }
+
+  private verifyRefreshToken(refreshToken: string): { sub: string } {
+    try {
+      return this.jwtService.verify(refreshToken, { secret: jwtConstants.refreshSecret });
     } catch {
       throw new UnauthorizedException('Invalid refresh token');
     }
+  }
+
+  private async findLiveRefreshToken(userId: string, refreshToken: string): Promise<string | null> {
+    const result = await this.db.query(
+      `SELECT token_id FROM public.refresh_tokens
+       WHERE user_id = $1 AND token_hash = $2 AND revoked_at IS NULL AND expires_at > now()`,
+      [userId, this.hashRefreshToken(refreshToken)],
+    );
+    return (result.rows[0]?.token_id as string | undefined) ?? null;
+  }
+
+  /**
+   * SHA-256, not bcrypt: bcrypt only reads the first 72 bytes, and every JWT
+   * for the same user shares its first 72 bytes (header + `sub`), so a bcrypt
+   * compare accepted any of that user's refresh tokens, revoked ones included.
+   * Refresh tokens are long random-signed strings, so a fast hash is enough.
+   */
+  private hashRefreshToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
   }
 
   async findUserById(userId: string): Promise<User | null> {
@@ -130,7 +178,7 @@ export class AuthService {
       secret: jwtConstants.accessSecret,
       expiresIn: jwtConstants.accessExpiresIn as any,
     });
-    const refreshToken = this.jwtService.sign(payload, {
+    const refreshToken = this.jwtService.sign({ ...payload, jti: this.generateUuid() }, {
       secret: jwtConstants.refreshSecret,
       expiresIn: jwtConstants.refreshExpiresIn as any,
     });
@@ -140,7 +188,7 @@ export class AuthService {
   }
 
   private async storeRefreshToken(userId: string, token: string): Promise<void> {
-    const tokenHash = await bcrypt.hash(token, 10);
+    const tokenHash = this.hashRefreshToken(token);
     const familyId = this.generateUuid();
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     await this.db.query(
@@ -283,10 +331,6 @@ export class AuthService {
   // Admin login removed - use POST /auth/login with admin credentials from env (auto-seeded on startup)
 
   private generateUuid(): string {
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0;
-      const v = c === 'x' ? r : (r & 0x3) | 0x8;
-      return v.toString(16);
-    });
+    return randomUUID();
   }
 }

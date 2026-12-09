@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { AuthService } from './authService.js';
 import { RegisterDto } from './dto/registerDto.js';
 import { LoginDto } from './dto/loginDto.js';
@@ -30,6 +30,11 @@ export class AuthController {
   @Post('refresh')
   async refresh(@Body() dto: RefreshDto) {
     return this.authService.refresh(dto.refreshToken);
+  }
+
+  @Post('logout')
+  async logout(@Body() dto: RefreshDto) {
+    return this.authService.logout(dto.refreshToken);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -80,10 +85,10 @@ export class AuthController {
     const newPassword = body.newPassword || body.password;
     const confirmPassword = body.confirmPassword;
     if (!token || !newPassword) {
-      throw new Error('Invalid or expired password reset token');
+      throw new BadRequestException('Invalid or expired password reset token');
     }
     if (confirmPassword && newPassword !== confirmPassword) {
-      throw new Error('Passwords do not match');
+      throw new BadRequestException('Passwords do not match');
     }
     return this.authService.resetPassword(token as string, newPassword as string);
   }
@@ -118,10 +123,10 @@ export class AuthController {
     const newPassword = body.newPassword || body.password;
     const confirmPassword = body.confirmPassword;
     if (!token || !newPassword) {
-      throw new Error('Invalid or expired password reset token');
+      throw new BadRequestException('Invalid or expired password reset token');
     }
     if (confirmPassword && newPassword !== confirmPassword) {
-      throw new Error('Passwords do not match');
+      throw new BadRequestException('Passwords do not match');
     }
     return this.authService.resetPassword(token as string, newPassword as string);
   }
@@ -149,10 +154,10 @@ export class AuthController {
     const newPassword = body.newPassword || body.password;
     const confirmPassword = body.confirmPassword;
     if (!token || !newPassword) {
-      throw new Error('Invalid or expired password reset token');
+      throw new BadRequestException('Invalid or expired password reset token');
     }
     if (confirmPassword && newPassword !== confirmPassword) {
-      throw new Error('Passwords do not match');
+      throw new BadRequestException('Passwords do not match');
     }
     return this.authService.resetPassword(token as string, newPassword as string);
   }
