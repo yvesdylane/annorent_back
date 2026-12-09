@@ -5,6 +5,12 @@ import { UpdateRentableUnitDto } from './dto/updateRentableUnitDto.js';
 import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto.js';
 import { getPaginationParams, paginate } from '../common/pagination.helper.js';
 
+const UNIT_COLUMNS = `ru.*, p.name AS property_name, p.property_type, p.city, p.town, p.area,
+  (SELECT m.media_id FROM public.media m
+     WHERE m.type = 'photo' AND m.status = 'ready'
+       AND (m.unit_id = ru.unit_id OR m.property_id = ru.property_id)
+     ORDER BY (m.unit_id IS NULL), m.position ASC, m.created_at ASC LIMIT 1) AS cover_media_id`;
+
 @Injectable()
 export class RentableUnitsService {
   constructor(private readonly db: DatabaseService) {}
@@ -65,7 +71,7 @@ export class RentableUnitsService {
   async listByProperty(
     propertyId: string,
     pagination?: PaginationDto,
-    filters?: { unitType?: string; pricingModel?: string; minPrice?: number; maxPrice?: number },
+    filters?: { unitType?: string; pricingModel?: string; minPrice?: number; maxPrice?: number; city?: string },
   ): Promise<PaginatedResult<any>> {
     const { page, limit, offset } = getPaginationParams(pagination?.page, pagination?.limit);
     const prop = await this.db.query(`SELECT property_id FROM public.properties WHERE property_id = $1 AND archived_at IS NULL`, [propertyId]);
@@ -94,7 +100,7 @@ export class RentableUnitsService {
     const count = await this.db.query(`SELECT COUNT(*)::int as total FROM public.rentable_units ru WHERE ${conditions.join(' AND ')}`, params);
     const totalItems = count.rows[0]?.total || 0;
     const result = await this.db.query(
-      `SELECT ru.*, p.name as property_name FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')} ORDER BY ru.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
+      `SELECT ${UNIT_COLUMNS} FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')} ORDER BY ru.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
       [...params, limit, offset],
     );
     return paginate(result.rows, totalItems, page, limit);
@@ -102,7 +108,7 @@ export class RentableUnitsService {
 
   async listAll(
     pagination?: PaginationDto,
-    filters?: { unitType?: string; pricingModel?: string; minPrice?: number; maxPrice?: number },
+    filters?: { unitType?: string; pricingModel?: string; minPrice?: number; maxPrice?: number; city?: string },
   ): Promise<PaginatedResult<any>> {
     const { page, limit, offset } = getPaginationParams(pagination?.page, pagination?.limit);
     const conditions: string[] = ['ru.archived_at IS NULL', 'p.archived_at IS NULL'];
@@ -124,11 +130,15 @@ export class RentableUnitsService {
       conditions.push(`ru.price_amount <= $${idx++}`);
       params.push(filters.maxPrice);
     }
+    if (filters?.city) {
+      conditions.push(`lower(p.city) = lower($${idx++})`);
+      params.push(filters.city);
+    }
 
     const count = await this.db.query(`SELECT COUNT(*)::int as total FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')}`, params);
     const totalItems = count.rows[0]?.total || 0;
     const result = await this.db.query(
-      `SELECT ru.*, p.name as property_name FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')} ORDER BY ru.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
+      `SELECT ${UNIT_COLUMNS} FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')} ORDER BY ru.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
       [...params, limit, offset],
     );
     return paginate(result.rows, totalItems, page, limit);
@@ -145,7 +155,7 @@ export class RentableUnitsService {
     );
     const totalItems = count.rows[0]?.total || 0;
     const result = await this.db.query(
-      `SELECT ru.*, p.name as property_name FROM public.rentable_units ru
+      `SELECT ${UNIT_COLUMNS} FROM public.rentable_units ru
        JOIN public.properties p ON p.property_id = ru.property_id
        JOIN public.business_accounts ba ON ba.account_id = p.account_id
        WHERE ba.user_id = $1 AND ru.archived_at IS NULL AND p.archived_at IS NULL
@@ -157,7 +167,7 @@ export class RentableUnitsService {
 
   async getById(unitId: string) {
     const result = await this.db.query(
-      `SELECT ru.*, p.name as property_name, p.property_type, ba.user_id as owner_id FROM public.rentable_units ru
+      `SELECT ${UNIT_COLUMNS}, ba.user_id as owner_id FROM public.rentable_units ru
        JOIN public.properties p ON p.property_id = ru.property_id
        JOIN public.business_accounts ba ON ba.account_id = p.account_id
        WHERE ru.unit_id = $1 AND ru.archived_at IS NULL AND p.archived_at IS NULL`,
@@ -165,6 +175,13 @@ export class RentableUnitsService {
     );
     if (!result.rows[0]) throw new NotFoundException('Rentable unit not found');
     return result.rows[0];
+  }
+
+  /** Public view of a unit: no owner identifiers. */
+  async getPublicById(unitId: string) {
+    const unit = await this.getById(unitId);
+    delete unit.owner_id;
+    return unit;
   }
 
   async update(userId: string, unitId: string, dto: UpdateRentableUnitDto) {
