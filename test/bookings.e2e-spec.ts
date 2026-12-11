@@ -1,0 +1,138 @@
+/**
+ * Booking requests and the host's answer, against a running server and Postgres.
+ *
+ *   E2E_API_URL=http://localhost:4000 E2E_ADMIN_EMAIL=… E2E_ADMIN_PASSWORD=… npm run test:e2e
+ *
+ * Creates an owner (register → KYC → admin approval) with one hotel room, and
+ * two guests. Skipped when E2E_API_URL is not set.
+ */
+
+const API = process.env.E2E_API_URL;
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? '';
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? '';
+
+async function call(method: string, url: string, body?: unknown, token?: string) {
+  const headers: Record<string, string> = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+  let payload: BodyInit | undefined;
+  if (body instanceof FormData) payload = body;
+  else if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+  const res = await fetch(`${API}${url}`, { method, headers, body: payload });
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = text;
+  }
+  return { status: res.status, body: json };
+}
+
+function png(): Blob {
+  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  return new Blob([bytes], { type: 'image/png' });
+}
+
+const night = (days: number, hour: number) => {
+  const d = new Date(Date.UTC(2030, 0, 1 + days, hour));
+  return d.toISOString();
+};
+
+describe.skipIf(!API)('Bookings: requests and host decisions (e2e)', () => {
+  const stamp = Date.now();
+  let owner = '';
+  let guest = '';
+  let otherGuest = '';
+  let unitId = '';
+
+  async function register(name: string, email: string) {
+    const res = await call('POST', '/auth/register', { name, email, password: 'GuestPass123' });
+    expect(res.status).toBe(201);
+    return res.body.accessToken as string;
+  }
+
+  beforeAll(async () => {
+    owner = await register('E2E Host', `e2e.host.${stamp}@annorent.test`);
+    const kyc = new FormData();
+    for (const [k, v] of Object.entries({
+      applicantType: 'individual',
+      documentType: 'cni',
+      documentNumber: 'CM2',
+      fullLegalName: 'E2E Host',
+      dateOfBirth: '1990-01-01',
+      taxpayerIdNumber: 'P2',
+    })) kyc.set(k, v);
+    for (const f of ['id_front', 'id_back', 'selfie_with_id', 'taxpayer_id_proof']) kyc.set(f, png(), `${f}.png`);
+    const applied = await call('POST', '/owner/kyc/apply', kyc, owner);
+    expect(applied.status).toBe(201);
+    const admin = await call('POST', '/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+    expect((await call('POST', `/admin/kyc/${applied.body.submission.id}/approve`, undefined, admin.body.accessToken)).status).toBe(201);
+
+    const hotel = await call('POST', '/properties', { propertyType: 'hotel', name: `Hôtel E2E ${stamp}`, city: 'Kribi', town: 'Kribi', area: 'Ngoyè' }, owner);
+    expect(hotel.status).toBe(201);
+    const room = await call(
+      'POST',
+      '/rentable-units',
+      { propertyId: hotel.body.property_id, name: 'Sea-view double', unitType: 'hotel_room', pricingModel: 'nightly', priceAmount: 45000, capacity: 2 },
+      owner,
+    );
+    expect(room.status).toBe(201);
+    unitId = room.body.unit_id;
+
+    guest = await register('E2E Guest', `e2e.guest.${stamp}@annorent.test`);
+    otherGuest = await register('E2E Other', `e2e.other.${stamp}@annorent.test`);
+  });
+
+  it('holds a request for the host instead of 30 minutes', async () => {
+    const res = await call('POST', '/bookings', { unitId, bookingType: 'reservation', startTime: night(0, 13), endTime: night(3, 10) }, guest);
+    expect(res.status).toBe(201);
+    expect(res.body.status).toBe('pending');
+    const holdHours = (new Date(res.body.expires_at).getTime() - Date.now()) / 3_600_000;
+    expect(holdHours).toBeGreaterThan(24);
+  });
+
+  it('shows the host the request with the guest and the room', async () => {
+    const res = await call('GET', '/bookings/received', undefined, owner);
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0]).toMatchObject({ unit_id: unitId, status: 'pending', unit_name: 'Sea-view double', guest_name: 'E2E Guest', guest_email: `e2e.guest.${stamp}@annorent.test`, property_type: 'hotel' });
+    expect((await call('GET', '/bookings/received', undefined, guest)).body).toHaveLength(0);
+  });
+
+  it('only the host can confirm; confirming makes it active and blocks the dates', async () => {
+    const [request] = (await call('GET', '/bookings/received', undefined, owner)).body;
+    expect((await call('POST', `/bookings/${request.booking_id}/confirm`, undefined, guest)).status).toBe(403);
+
+    const confirmed = await call('POST', `/bookings/${request.booking_id}/confirm`, undefined, owner);
+    expect(confirmed.status).toBe(201);
+    expect(confirmed.body).toMatchObject({ status: 'active', expires_at: null });
+    expect(confirmed.body.decided_at).toBeTruthy();
+
+    const mine = await call('GET', '/bookings', undefined, guest);
+    expect(mine.body[0]).toMatchObject({ booking_id: request.booking_id, status: 'active' });
+
+    const clash = await call('POST', '/bookings', { unitId, bookingType: 'reservation', startTime: night(1, 13), endTime: night(2, 10) }, otherGuest);
+    expect(clash.status).toBe(400);
+    expect((await call('POST', `/bookings/${request.booking_id}/confirm`, undefined, owner)).status).toBe(400);
+  });
+
+  it('the host can decline a request; it can then be neither confirmed nor cancelled', async () => {
+    const req = await call('POST', '/bookings', { unitId, bookingType: 'reservation', startTime: night(10, 13), endTime: night(12, 10) }, otherGuest);
+    expect(req.status).toBe(201);
+    const declined = await call('POST', `/bookings/${req.body.booking_id}/decline`, undefined, owner);
+    expect(declined.status).toBe(201);
+    expect(declined.body.status).toBe('declined');
+    expect((await call('POST', `/bookings/${req.body.booking_id}/confirm`, undefined, owner)).status).toBe(400);
+    expect((await call('POST', `/bookings/${req.body.booking_id}/cancel`, undefined, otherGuest)).status).toBe(400);
+
+    const again = await call('POST', '/bookings', { unitId, bookingType: 'reservation', startTime: night(10, 13), endTime: night(12, 10) }, otherGuest);
+    expect(again.status).toBe(201);
+  });
+
+  it('rejects a malformed booking id', async () => {
+    expect((await call('POST', '/bookings/not-a-uuid/confirm', undefined, owner)).status).toBe(400);
+  });
+});

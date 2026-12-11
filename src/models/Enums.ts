@@ -83,6 +83,7 @@ export const BookingStatus = {
   Active: 'active',
   Cancelled: 'cancelled',
   Completed: 'completed',
+  Declined: 'declined',
 } as const;
 export type BookingStatus = (typeof BookingStatus)[keyof typeof BookingStatus];
 
