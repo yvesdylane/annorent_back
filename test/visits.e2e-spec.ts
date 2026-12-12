@@ -100,6 +100,29 @@ describe.skipIf(!API)('Property visits (e2e)', () => {
     expect((await call('POST', `/property-visits/${visit_id}/reschedule`, { scheduledTime: inDays(14) }, owner)).status).toBe(400);
   });
 
+  it("keeps the visitor's note and contact phone; the contact phone wins over the account's", async () => {
+    const res = await call(
+      'POST',
+      '/property-visits',
+      { propertyId, scheduledTime: inDays(20), note: "  I'll come with my partner  ", contactPhone: '+237 690 00 00 01' },
+      visitor,
+    );
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ note: "I'll come with my partner", visitor_phone: '+237 690 00 00 01', visitor_name: 'E2E Visitor' });
+    const list = await call('GET', '/property-visits?limit=100', undefined, owner);
+    expect(list.body.items.find((v: any) => v.visit_id === res.body.visit_id)).toMatchObject({ note: "I'll come with my partner", visitor_phone: '+237 690 00 00 01' });
+
+    // Without a phone on the account or the visit, there is none to show.
+    const noPhone = await register('E2E No Phone', `e2e.nophone.${stamp}@annorent.test`);
+    const bare = await call('POST', '/property-visits', { propertyId, scheduledTime: inDays(21) }, noPhone);
+    expect(bare.body).toMatchObject({ note: null, visitor_phone: null });
+  });
+
+  it('refuses a bad contact phone or an over-long note', async () => {
+    expect((await call('POST', '/property-visits', { propertyId, scheduledTime: inDays(22), contactPhone: 'call me' }, visitor)).status).toBe(400);
+    expect((await call('POST', '/property-visits', { propertyId, scheduledTime: inDays(22), note: 'x'.repeat(301) }, visitor)).status).toBe(400);
+  });
+
   it('rejects a malformed visit id', async () => {
     expect((await call('POST', '/property-visits/not-a-uuid/reschedule', { scheduledTime: inDays(12) }, owner)).status).toBe(400);
     expect((await call('GET', '/property-visits/not-a-uuid', undefined, owner)).status).toBe(400);
