@@ -20,11 +20,8 @@ export async function runMigrations(pool: Pool): Promise<string[]> {
       )`,
     );
 
-    const dirs = [
-      resolve(process.cwd(), 'src/db/migrations'),
-      resolve(process.cwd(), 'db/migrations'),
-      resolve(process.cwd(), 'dist/db/migrations'),
-    ];
+    // The migrations live in src/db/migrations; the build copies them to dist/db/migrations (nest-cli.json).
+    const dirs = [resolve(process.cwd(), 'src/db/migrations'), resolve(process.cwd(), 'dist/db/migrations')];
 
     let migrationDir: string | null = null;
     for (const dir of dirs) {
