@@ -43,7 +43,7 @@ export class BookingsService {
     const overlap = await this.db.query(
       `SELECT booking_id FROM public.bookings 
        WHERE unit_id = $1 
-       AND status IN ('pending','active')
+       AND status IN ('pending','active','checked_in')
        AND NOT (end_time <= $2 OR start_time >= $3)`,
       [dto.unitId, start.toISOString(), end.toISOString()],
     );
@@ -80,9 +80,9 @@ export class BookingsService {
 
   async cancel(userId: string, role: string, bookingId: string) {
     const booking = await this.findOne(userId, role, bookingId);
-    if (['completed', 'cancelled', 'declined'].includes(booking.status)) throw new BadRequestException('Cannot cancel this booking');
+    if (['completed', 'cancelled', 'declined', 'checked_in'].includes(booking.status)) throw new BadRequestException('Cannot cancel this booking');
     const result = await this.db.query(
-      `UPDATE public.bookings SET status = 'cancelled', cancelled_at = now(), updated_at = now() WHERE booking_id = $1 RETURNING *`,
+      `UPDATE public.bookings SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'guest', updated_at = now() WHERE booking_id = $1 RETURNING *`,
       [bookingId],
     );
     return result.rows[0];
@@ -128,7 +128,7 @@ export class BookingsService {
     }
     const overlap = await this.db.query(
       `SELECT booking_id FROM public.bookings
-       WHERE unit_id = $1 AND booking_id <> $2 AND status = 'active'
+       WHERE unit_id = $1 AND booking_id <> $2 AND status IN ('active', 'checked_in')
        AND NOT (end_time <= $3 OR start_time >= $4)`,
       [booking.unit_id, bookingId, booking.start_time, booking.end_time],
     );
@@ -151,6 +151,43 @@ export class BookingsService {
       [bookingId],
     );
     if (!result.rows[0]) throw new BadRequestException('Only pending requests can be declined');
+    return result.rows[0];
+  }
+
+  /** The guest has arrived: from the day before the stay starts. */
+  async checkIn(userId: string, role: string, bookingId: string) {
+    const booking = await this.findForHost(userId, role, bookingId);
+    if (booking.status !== 'active') throw new BadRequestException('Only confirmed bookings can be checked in');
+    if (new Date(booking.start_time).getTime() - Date.now() > 24 * 60 * 60 * 1000) throw new BadRequestException('Too early to check in this guest');
+    const result = await this.db.query(
+      `UPDATE public.bookings SET status = 'checked_in', checked_in_at = now(), updated_at = now() WHERE booking_id = $1 AND status = 'active' RETURNING *`,
+      [bookingId],
+    );
+    if (!result.rows[0]) throw new BadRequestException('Only confirmed bookings can be checked in');
+    return result.rows[0];
+  }
+
+  /** The guest has left: the stay is complete. */
+  async checkOut(userId: string, role: string, bookingId: string) {
+    const booking = await this.findForHost(userId, role, bookingId);
+    if (booking.status !== 'checked_in') throw new BadRequestException('Only checked-in guests can be checked out');
+    const result = await this.db.query(
+      `UPDATE public.bookings SET status = 'completed', checked_out_at = now(), updated_at = now() WHERE booking_id = $1 AND status = 'checked_in' RETURNING *`,
+      [bookingId],
+    );
+    if (!result.rows[0]) throw new BadRequestException('Only checked-in guests can be checked out');
+    return result.rows[0];
+  }
+
+  /** The host cancels a confirmed booking (the guest sees it as cancelled). */
+  async hostCancel(userId: string, role: string, bookingId: string) {
+    const booking = await this.findForHost(userId, role, bookingId);
+    if (booking.status !== 'active') throw new BadRequestException('Only confirmed bookings can be cancelled by the host');
+    const result = await this.db.query(
+      `UPDATE public.bookings SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'host', updated_at = now() WHERE booking_id = $1 AND status = 'active' RETURNING *`,
+      [bookingId],
+    );
+    if (!result.rows[0]) throw new BadRequestException('Only confirmed bookings can be cancelled by the host');
     return result.rows[0];
   }
 }

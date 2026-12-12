@@ -158,6 +158,33 @@ describe.skipIf(!API)('Bookings: requests and host decisions (e2e)', () => {
     expect(await ids(`/rentable-units?propertyId=${room.body.property_id}`)).toContain(pausedId);
   });
 
+  it('the host checks a guest in and out; a confirmed booking can be cancelled by the host', async () => {
+    const soon = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+    // A stay starting in 2 hours: check-in is allowed.
+    const now = await call('POST', '/bookings', { unitId, bookingType: 'reservation', startTime: soon(2), endTime: soon(26) }, otherGuest);
+    expect(now.status).toBe(201);
+    expect((await call('POST', `/bookings/${now.body.booking_id}/check-in`, undefined, owner)).status).toBe(400); // still a request
+    await call('POST', `/bookings/${now.body.booking_id}/confirm`, undefined, owner);
+    expect((await call('POST', `/bookings/${now.body.booking_id}/check-in`, undefined, otherGuest)).status).toBe(403);
+    const inHouse = await call('POST', `/bookings/${now.body.booking_id}/check-in`, undefined, owner);
+    expect(inHouse.body).toMatchObject({ status: 'checked_in' });
+    expect(inHouse.body.checked_in_at).toBeTruthy();
+    expect((await call('POST', `/bookings/${now.body.booking_id}/cancel`, undefined, otherGuest)).status).toBe(400);
+    // Checked-in stays still block the dates.
+    expect((await call('POST', '/bookings', { unitId, bookingType: 'reservation', startTime: soon(3), endTime: soon(5) }, guest)).status).toBe(400);
+    const out = await call('POST', `/bookings/${now.body.booking_id}/check-out`, undefined, owner);
+    expect(out.body).toMatchObject({ status: 'completed' });
+    expect((await call('POST', `/bookings/${now.body.booking_id}/check-out`, undefined, owner)).status).toBe(400);
+
+    // Too early to check in a stay weeks away; the host can cancel it.
+    const later = await call('POST', '/bookings', { unitId, bookingType: 'reservation', startTime: night(40, 13), endTime: night(41, 10) }, otherGuest);
+    await call('POST', `/bookings/${later.body.booking_id}/confirm`, undefined, owner);
+    expect((await call('POST', `/bookings/${later.body.booking_id}/check-in`, undefined, owner)).status).toBe(400);
+    const cancelled = await call('POST', `/bookings/${later.body.booking_id}/host-cancel`, undefined, owner);
+    expect(cancelled.body).toMatchObject({ status: 'cancelled', cancelled_by: 'host' });
+    expect((await call('GET', '/bookings', undefined, otherGuest)).body.find((b: any) => b.booking_id === later.body.booking_id).status).toBe('cancelled');
+  });
+
   it('rejects a malformed booking id', async () => {
     expect((await call('POST', '/bookings/not-a-uuid/confirm', undefined, owner)).status).toBe(400);
   });
