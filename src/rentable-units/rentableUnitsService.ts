@@ -11,6 +11,9 @@ const UNIT_COLUMNS = `ru.*, p.name AS property_name, p.property_type, p.city, p.
        AND (m.unit_id = ru.unit_id OR m.property_id = ru.property_id)
      ORDER BY (m.unit_id IS NULL), m.position ASC, m.created_at ASC LIMIT 1) AS cover_media_id`;
 
+/** Public lists hide units the owner paused (status 'maintenance'). */
+const PUBLICLY_LISTED = `ru.status = 'available'`;
+
 @Injectable()
 export class RentableUnitsService {
   constructor(private readonly db: DatabaseService) {}
@@ -77,7 +80,7 @@ export class RentableUnitsService {
     const prop = await this.db.query(`SELECT property_id FROM public.properties WHERE property_id = $1 AND archived_at IS NULL`, [propertyId]);
     if (!prop.rows[0]) throw new NotFoundException('Property not found');
 
-    const conditions: string[] = ['ru.property_id = $1', 'ru.archived_at IS NULL'];
+    const conditions: string[] = ['ru.property_id = $1', 'ru.archived_at IS NULL', PUBLICLY_LISTED];
     const params: any[] = [propertyId];
     let idx = 2;
     if (filters?.unitType) {
@@ -111,7 +114,7 @@ export class RentableUnitsService {
     filters?: { unitType?: string; pricingModel?: string; minPrice?: number; maxPrice?: number; city?: string },
   ): Promise<PaginatedResult<any>> {
     const { page, limit, offset } = getPaginationParams(pagination?.page, pagination?.limit);
-    const conditions: string[] = ['ru.archived_at IS NULL', 'p.archived_at IS NULL'];
+    const conditions: string[] = ['ru.archived_at IS NULL', 'p.archived_at IS NULL', PUBLICLY_LISTED];
     const params: any[] = [];
     let idx = 1;
     if (filters?.unitType) {
