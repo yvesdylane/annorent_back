@@ -1,4 +1,5 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { IS_RENTED } from '../common/rented.js';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../db/databaseService.js';
 import { CreatePropertyVisitDto } from './dto/createPropertyVisitDto.js';
 import { BA_JOIN, PROPERTY_VISIBLE, UNIT_VISIBLE } from '../common/visibility.js';
@@ -26,11 +27,12 @@ export class PropertyVisitsService {
 
     if (dto.unitId) {
       const unit = await this.db.query(
-        `SELECT ru.unit_id FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id ${BA_JOIN}
+        `SELECT ru.unit_id, ${IS_RENTED} AS rented FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id ${BA_JOIN}
          WHERE ru.unit_id = $1 AND ru.property_id = $2 AND ru.archived_at IS NULL AND ${UNIT_VISIBLE}`,
         [dto.unitId, dto.propertyId],
       );
       if (!unit.rows[0]) throw new NotFoundException('Unit not found for this property');
+      if (unit.rows[0].rented) throw new ConflictException('This home is rented at the moment');
     }
 
     const result = await this.db.query(
