@@ -18,6 +18,7 @@ import { InquiriesModule } from './inquiries/inquiriesModule.js';
 import { FavoritesModule } from './favorites/favoritesModule.js';
 import { AccountModule } from './account/accountModule.js';
 import { ModerationModule } from './moderation/moderationModule.js';
+import { AdminUsersModule } from './admin-users/adminUsersModule.js';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { ModerationModule } from './moderation/moderationModule.js';
     FavoritesModule,
     AccountModule,
     ModerationModule,
+    AdminUsersModule,
   ],
 })
 export class AppModule implements NestModule {
