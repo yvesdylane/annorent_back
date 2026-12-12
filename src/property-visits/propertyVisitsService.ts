@@ -4,7 +4,8 @@ import { CreatePropertyVisitDto } from './dto/createPropertyVisitDto.js';
 import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto.js';
 
 /** A visit and who asked for it (the owner needs a name and a number to call). */
-const VISIT_COLUMNS = `pv.*, u.name AS visitor_name, u.phone_number AS visitor_phone`;
+// The phone given for this visit wins over the account's (optional) phone.
+const VISIT_COLUMNS = `pv.*, u.name AS visitor_name, COALESCE(NULLIF(pv.contact_phone, ''), u.phone_number) AS visitor_phone`;
 const VISIT_FROM = `public.property_visits pv JOIN public.users u ON u.user_id = pv.user_id`;
 
 @Injectable()
@@ -31,10 +32,10 @@ export class PropertyVisitsService {
     }
 
     const result = await this.db.query(
-      `INSERT INTO public.property_visits (user_id, property_id, unit_id, scheduled_time, status)
-       VALUES ($1, $2, $3, $4, 'requested')
+      `INSERT INTO public.property_visits (user_id, property_id, unit_id, scheduled_time, status, note, contact_phone)
+       VALUES ($1, $2, $3, $4, 'requested', $5, $6)
        RETURNING visit_id`,
-      [userId, dto.propertyId, dto.unitId || null, scheduled.toISOString()],
+      [userId, dto.propertyId, dto.unitId || null, scheduled.toISOString(), dto.note?.trim() || null, dto.contactPhone?.trim() || null],
     );
     return this.withVisitor(result.rows[0].visit_id);
   }
