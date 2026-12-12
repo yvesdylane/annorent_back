@@ -132,6 +132,32 @@ describe.skipIf(!API)('Bookings: requests and host decisions (e2e)', () => {
     expect(again.status).toBe(201);
   });
 
+  it('a paused unit is hidden from public lists and cannot be booked, but stays visible to its owner', async () => {
+    const room = await call('GET', `/rentable-units/${unitId}`);
+    const paused = await call(
+      'POST',
+      '/rentable-units',
+      { propertyId: room.body.property_id, name: 'Paused suite', unitType: 'hotel_room', pricingModel: 'nightly', priceAmount: 90000, capacity: 2 },
+      owner,
+    );
+    expect(paused.status).toBe(201);
+    const pausedId = paused.body.unit_id;
+    expect((await call('PUT', `/rentable-units/${pausedId}`, { status: 'maintenance' }, owner)).status).toBe(200);
+
+    const ids = async (url: string, token?: string) => ((await call('GET', url, undefined, token)).body.items as any[]).map((u) => u.unit_id);
+    expect(await ids(`/rentable-units?propertyId=${room.body.property_id}`)).toEqual([unitId]);
+    expect(await ids('/rentable-units?limit=100')).not.toContain(pausedId);
+    expect(await ids('/rentable-units/mine?limit=100', owner)).toContain(pausedId);
+    expect((await call('GET', `/rentable-units/${pausedId}`)).status).toBe(200);
+
+    const booking = await call('POST', '/bookings', { unitId: pausedId, bookingType: 'reservation', startTime: night(40, 13), endTime: night(41, 10) }, guest);
+    expect(booking.status).toBe(409);
+    expect(booking.body.message).toBe('This unit is not available for booking');
+
+    expect((await call('PUT', `/rentable-units/${pausedId}`, { status: 'available' }, owner)).status).toBe(200);
+    expect(await ids(`/rentable-units?propertyId=${room.body.property_id}`)).toContain(pausedId);
+  });
+
   it('rejects a malformed booking id', async () => {
     expect((await call('POST', '/bookings/not-a-uuid/confirm', undefined, owner)).status).toBe(400);
   });

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../db/databaseService.js';
 import { CreateBookingDto } from './dto/createBookingDto.js';
 
@@ -35,6 +35,7 @@ export class BookingsService {
     // Check unit exists
     const unit = await this.db.query(`SELECT unit_id, status, property_id FROM public.rentable_units WHERE unit_id = $1 AND archived_at IS NULL`, [dto.unitId]);
     if (!unit.rows[0]) throw new NotFoundException('Unit not found');
+    if (unit.rows[0].status !== 'available') throw new ConflictException('This unit is not available for booking');
 
     await this.expirePending(dto.unitId);
 
