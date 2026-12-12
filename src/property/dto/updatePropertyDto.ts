@@ -1,4 +1,4 @@
-import { IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 /**
@@ -65,4 +65,11 @@ export class UpdatePropertyDto {
   @IsBoolean() @IsOptional() hasGenerator?: boolean;
   @IsBoolean() @IsOptional() hasWater?: boolean;
   @IsBoolean() @IsOptional() petFriendly?: boolean;
+
+  /** Hotels: earliest check-in, "HH:MM"; an empty string clears it (issue #65). */
+  @IsOptional() @IsString() @Matches(/^(([01]\d|2[0-3]):[0-5]\d)?$/, { message: 'checkInFrom must be HH:MM' }) checkInFrom?: string;
+  /** Hotels: latest check-out, "HH:MM"; an empty string clears it. */
+  @IsOptional() @IsString() @Matches(/^(([01]\d|2[0-3]):[0-5]\d)?$/, { message: 'checkOutBy must be HH:MM' }) checkOutBy?: string;
+  /** Hotels: house rules shown to guests, one short line each. */
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) @Length(3, 200, { each: true }) houseRules?: string[];
 }
