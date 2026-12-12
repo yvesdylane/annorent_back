@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../db/databaseService.js';
+import { BA_JOIN, UNIT_VISIBLE } from '../common/visibility.js';
 import { CreateBookingDto } from './dto/createBookingDto.js';
 
 /** How long a booking request waits for the host before it lapses. */
@@ -33,7 +34,13 @@ export class BookingsService {
     if (end <= start) throw new BadRequestException('endTime must be after startTime');
 
     // Check unit exists
-    const unit = await this.db.query(`SELECT unit_id, status, property_id FROM public.rentable_units WHERE unit_id = $1 AND archived_at IS NULL`, [dto.unitId]);
+    // Only listings others can see can be booked (issue #55).
+    const unit = await this.db.query(
+      `SELECT ru.unit_id, ru.status, ru.property_id FROM public.rentable_units ru
+       JOIN public.properties p ON p.property_id = ru.property_id ${BA_JOIN}
+       WHERE ru.unit_id = $1 AND ru.archived_at IS NULL AND p.archived_at IS NULL AND ${UNIT_VISIBLE}`,
+      [dto.unitId],
+    );
     if (!unit.rows[0]) throw new NotFoundException('Unit not found');
     if (unit.rows[0].status !== 'available') throw new ConflictException('This unit is not available for booking');
 

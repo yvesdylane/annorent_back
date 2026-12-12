@@ -50,6 +50,10 @@ describe.skipIf(!API)('Listings API (e2e)', () => {
   let propertyId = '';
   let unitId = '';
 
+  let adminToken = '';
+  /** Listings wait for review (issue #55). */
+  const approveHome = async (id: string) => expect((await call('POST', `/admin/moderation/property/${id}/approve`, undefined, adminToken)).status).toBe(201);
+
   beforeAll(async () => {
     const reg = await call('POST', '/auth/register', {
       name: 'E2E Owner',
@@ -74,6 +78,7 @@ describe.skipIf(!API)('Listings API (e2e)', () => {
 
     const admin = await call('POST', '/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
     expect(admin.status).toBe(201);
+    adminToken = admin.body.accessToken;
     const approved = await call('POST', `/admin/kyc/${applied.body.submission.id}/approve`, undefined, admin.body.accessToken);
     expect(approved.status).toBe(201);
   });
@@ -115,7 +120,9 @@ describe.skipIf(!API)('Listings API (e2e)', () => {
     );
     expect(unit.status).toBe(201);
     unitId = unit.body.unit_id;
-    await call('POST', '/rentable-units', { propertyId, name: 'Studio B', unitType: 'studio', pricingModel: 'monthly', priceAmount: 120000, capacity: 2 }, owner);
+    const studioB = await call('POST', '/rentable-units', { propertyId, name: 'Studio B', unitType: 'studio', pricingModel: 'monthly', priceAmount: 120000, capacity: 2 }, owner);
+    await approveHome(unitId);
+    await approveHome(studioB.body.unit_id);
 
     const photo = new FormData();
     photo.set('file', png(), 'cover.png');
@@ -171,6 +178,7 @@ describe.skipIf(!API)('Listings API (e2e)', () => {
 
     const edited = await call('PUT', `/rentable-units/${created.body.unit_id}`, { beds: '2 single beds' }, owner);
     expect(edited.body).toMatchObject({ description: 'Garden view, quiet.', beds: '2 single beds' });
+    await approveHome(created.body.unit_id);
 
     const pub = await call('GET', `/rentable-units/${created.body.unit_id}`);
     expect(pub.body).toMatchObject({ description: 'Garden view, quiet.', beds: '2 single beds' });
@@ -189,6 +197,7 @@ describe.skipIf(!API)('Listings API (e2e)', () => {
       owner,
     );
     expect(created.body).toMatchObject({ furnished: true, available_from: '2027-02-01' });
+    await approveHome(created.body.unit_id);
     expect((await call('GET', `/rentable-units/${created.body.unit_id}`)).body).toMatchObject({ furnished: true, available_from: '2027-02-01' });
     const cleared = await call('PUT', `/rentable-units/${created.body.unit_id}`, { furnished: false, availableFrom: null }, owner);
     expect(cleared.body).toMatchObject({ furnished: false, available_from: null });

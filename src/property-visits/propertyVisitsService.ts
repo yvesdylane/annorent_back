@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../db/databaseService.js';
 import { CreatePropertyVisitDto } from './dto/createPropertyVisitDto.js';
+import { BA_JOIN, PROPERTY_VISIBLE, UNIT_VISIBLE } from '../common/visibility.js';
 import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto.js';
 
 /** A visit and who asked for it (the owner needs a name and a number to call). */
@@ -18,14 +19,15 @@ export class PropertyVisitsService {
     if (scheduled <= new Date()) throw new BadRequestException('scheduledTime must be in the future');
 
     const property = await this.db.query(
-      `SELECT property_id FROM public.properties WHERE property_id = $1 AND archived_at IS NULL`,
+      `SELECT p.property_id FROM public.properties p ${BA_JOIN} WHERE p.property_id = $1 AND p.archived_at IS NULL AND ${PROPERTY_VISIBLE}`,
       [dto.propertyId],
     );
     if (!property.rows[0]) throw new NotFoundException('Property not found');
 
     if (dto.unitId) {
       const unit = await this.db.query(
-        `SELECT unit_id FROM public.rentable_units WHERE unit_id = $1 AND property_id = $2 AND archived_at IS NULL`,
+        `SELECT ru.unit_id FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id ${BA_JOIN}
+         WHERE ru.unit_id = $1 AND ru.property_id = $2 AND ru.archived_at IS NULL AND ${UNIT_VISIBLE}`,
         [dto.unitId, dto.propertyId],
       );
       if (!unit.rows[0]) throw new NotFoundException('Unit not found for this property');

@@ -1,6 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwtAuthGuard.js';
-import { RequireVerifiedOwnerGuard } from '../auth/guards/requireVerifiedOwnerGuard.js';
 import { RentableUnitsService } from './rentableUnitsService.js';
 import { CreateRentableUnitDto } from './dto/createRentableUnitDto.js';
 import { UpdateRentableUnitDto } from './dto/updateRentableUnitDto.js';
@@ -34,21 +33,21 @@ export class RentableUnitsController {
   }
 
   @Post()
-  @UseGuards(JwtAuthGuard, RequireVerifiedOwnerGuard)
+  @UseGuards(JwtAuthGuard)
   create(@Req() req: any, @Body() dto: CreateRentableUnitDto) {
     const userId = req.user?.userId || req.user?.sub;
     return this.rentableUnitsService.create(userId, dto);
   }
 
   @Put(':id')
-  @UseGuards(JwtAuthGuard, RequireVerifiedOwnerGuard)
+  @UseGuards(JwtAuthGuard)
   update(@Req() req: any, @Param('id') id: string, @Body() dto: UpdateRentableUnitDto) {
     const userId = req.user?.userId || req.user?.sub;
     return this.rentableUnitsService.update(userId, id, dto);
   }
 
   @Delete(':id')
-  @UseGuards(JwtAuthGuard, RequireVerifiedOwnerGuard)
+  @UseGuards(JwtAuthGuard)
   remove(@Req() req: any, @Param('id') id: string) {
     const userId = req.user?.userId || req.user?.sub;
     return this.rentableUnitsService.remove(userId, id);
