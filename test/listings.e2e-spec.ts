@@ -181,6 +181,22 @@ describe.skipIf(!API)('Listings API (e2e)', () => {
     expect((await call('DELETE', `/rentable-units/${created.body.unit_id}`, undefined, owner)).status).toBeLessThan(300);
   });
 
+  it('a unit keeps furnished and available-from (as a calendar day)', async () => {
+    const created = await call(
+      'POST',
+      '/rentable-units',
+      { propertyId, name: 'Flat F', unitType: 'apartment', pricingModel: 'monthly', priceAmount: 150000, capacity: 2, furnished: true, availableFrom: '2027-02-01' },
+      owner,
+    );
+    expect(created.body).toMatchObject({ furnished: true, available_from: '2027-02-01' });
+    expect((await call('GET', `/rentable-units/${created.body.unit_id}`)).body).toMatchObject({ furnished: true, available_from: '2027-02-01' });
+    const cleared = await call('PUT', `/rentable-units/${created.body.unit_id}`, { furnished: false, availableFrom: null }, owner);
+    expect(cleared.body).toMatchObject({ furnished: false, available_from: null });
+    const plain = await call('POST', '/rentable-units', { propertyId, name: 'Flat G', unitType: 'apartment', pricingModel: 'monthly', priceAmount: 150000, capacity: 2 }, owner);
+    expect(plain.body).toMatchObject({ furnished: false, available_from: null });
+    expect((await call('PUT', `/rentable-units/${created.body.unit_id}`, { availableFrom: 'soon' }, owner)).status).toBe(400);
+  });
+
   it('only the owner can edit; archiving hides the property and its units', async () => {
     const stranger = await call('POST', '/auth/register', { name: 'X', email: `x.${stamp}@annorent.test`, password: 'OwnerPass123' });
     expect((await call('PATCH', `/properties/${propertyId}`, { name: 'Hijack' }, stranger.body.accessToken)).status).toBe(403);

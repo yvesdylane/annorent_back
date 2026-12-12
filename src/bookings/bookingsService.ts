@@ -52,10 +52,10 @@ export class BookingsService {
     // The request waits for the host's answer (POST /bookings/:id/confirm or /decline).
     const expiresAt = new Date(Date.now() + requestHoldMs());
     const result = await this.db.query(
-      `INSERT INTO public.bookings (user_id, unit_id, booking_type, start_time, end_time, status, expires_at)
-       VALUES ($1, $2, $3, $4, $5, 'pending', $6)
+      `INSERT INTO public.bookings (user_id, unit_id, booking_type, start_time, end_time, status, expires_at, guests)
+       VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7)
        RETURNING *`,
-      [userId, dto.unitId, dto.bookingType, start.toISOString(), end.toISOString(), expiresAt.toISOString()],
+      [userId, dto.unitId, dto.bookingType, start.toISOString(), end.toISOString(), expiresAt.toISOString(), dto.guests ?? null],
     );
     return result.rows[0];
   }

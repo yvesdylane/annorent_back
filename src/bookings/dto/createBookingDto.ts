@@ -1,4 +1,4 @@
-import { IsDateString, IsEnum, IsNotEmpty, IsUUID } from 'class-validator';
+import { Max, Min, IsInt, IsOptional, IsDateString, IsEnum, IsNotEmpty, IsUUID } from 'class-validator';
 
 export enum BookingTypeDto {
   RESERVATION = 'reservation',
@@ -17,4 +17,11 @@ export class CreateBookingDto {
 
   @IsDateString()
   endTime: string;
+
+  /** How many people are staying. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  guests?: number;
 }

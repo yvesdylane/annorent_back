@@ -52,8 +52,8 @@ export class RentableUnitsService {
     if (dto.capacity < 1) throw new BadRequestException('capacity must be > 0');
 
     const result = await this.db.query(
-      `INSERT INTO public.rentable_units (property_id, name, unit_type, pricing_model, price_amount, capacity, bedrooms, bathrooms, area_sqm, status, description, beds)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      `INSERT INTO public.rentable_units (property_id, name, unit_type, pricing_model, price_amount, capacity, bedrooms, bathrooms, area_sqm, status, description, beds, furnished, available_from)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        RETURNING *`,
       [
         dto.propertyId,
@@ -68,6 +68,8 @@ export class RentableUnitsService {
         dto.status || 'available',
         dto.description?.trim() || null,
         dto.beds?.trim() || null,
+        dto.furnished ?? false,
+        dto.availableFrom || null,
       ],
     );
     return result.rows[0];
@@ -214,6 +216,8 @@ export class RentableUnitsService {
       status: 'status',
       description: 'description',
       beds: 'beds',
+      furnished: 'furnished',
+      availableFrom: 'available_from',
     };
     for (const [k, v] of Object.entries(dto)) {
       if (v !== undefined && map[k]) {
