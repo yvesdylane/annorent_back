@@ -185,6 +185,13 @@ describe.skipIf(!API)('Bookings: requests and host decisions (e2e)', () => {
     expect((await call('GET', '/bookings', undefined, otherGuest)).body.find((b: any) => b.booking_id === later.body.booking_id).status).toBe('cancelled');
   });
 
+  it('keeps the number of guests for the guest and the host', async () => {
+    const res = await call('POST', '/bookings', { unitId, bookingType: 'reservation', startTime: night(60, 13), endTime: night(61, 10), guests: 2 }, guest);
+    expect(res.body).toMatchObject({ guests: 2 });
+    expect((await call('GET', '/bookings/received', undefined, owner)).body.find((b: any) => b.booking_id === res.body.booking_id)).toMatchObject({ guests: 2 });
+    expect((await call('POST', '/bookings', { unitId, bookingType: 'reservation', startTime: night(70, 13), endTime: night(71, 10), guests: 0 }, guest)).status).toBe(400);
+  });
+
   it('rejects a malformed booking id', async () => {
     expect((await call('POST', '/bookings/not-a-uuid/confirm', undefined, owner)).status).toBe(400);
   });

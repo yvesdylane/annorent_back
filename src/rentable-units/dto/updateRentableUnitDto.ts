@@ -1,4 +1,4 @@
-import { MaxLength, IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsDateString, ValidateIf, IsBoolean, MaxLength, IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PricingModelDto, UnitStatusDto, UnitTypeDto } from './createRentableUnitDto.js';
 
@@ -60,4 +60,14 @@ export class UpdateRentableUnitDto {
   @IsOptional()
   @MaxLength(100)
   beds?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  furnished?: boolean;
+
+  /** The day the unit can be moved into (YYYY-MM-DD); null clears it. */
+  @ValidateIf((o) => o.availableFrom !== null)
+  @IsOptional()
+  @IsDateString()
+  availableFrom?: string | null;
 }

@@ -1,4 +1,4 @@
-import { MaxLength, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { IsDateString, ValidateIf, IsBoolean, MaxLength, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export enum UnitTypeDto {
@@ -81,4 +81,14 @@ export class CreateRentableUnitDto {
   @IsOptional()
   @MaxLength(100)
   beds?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  furnished?: boolean;
+
+  /** The day the unit can be moved into (YYYY-MM-DD); null clears it. */
+  @ValidateIf((o) => o.availableFrom !== null)
+  @IsOptional()
+  @IsDateString()
+  availableFrom?: string | null;
 }
