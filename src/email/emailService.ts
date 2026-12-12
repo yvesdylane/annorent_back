@@ -41,4 +41,22 @@ export class EmailService {
       logLink('Sending failed');
     }
   }
+
+  /**
+   * A short plain-text notification (new inquiry, reply). Best-effort: never
+   * throws. Without an email provider nothing is sent and only the subject is
+   * logged (never the content: it can be personal).
+   */
+  async sendNotification(to: string | undefined, subject: string, text: string): Promise<void> {
+    if (!to) return;
+    if (!this.resend) {
+      if (process.env.NODE_ENV !== 'production') console.log(`[EmailService] No email provider configured; not sent to ${to}: "${subject}"`);
+      return;
+    }
+    try {
+      await this.resend.emails.send({ from: process.env.EMAIL_FROM || 'onboarding@resend.dev', to, subject, text });
+    } catch (err) {
+      console.error(`[EmailService] Failed to send "${subject}":`, err);
+    }
+  }
 }
