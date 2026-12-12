@@ -17,8 +17,14 @@ export class EmailService {
     const resetUrl = `${baseUrl}/auth/reset-password?token=${encodeURIComponent(resetToken)}`;
     const from = process.env.EMAIL_FROM || 'onboarding@resend.dev';
 
+    // Without email, the link is printed for local development only: it lets anyone reset the account.
+    const logLink = (why: string) => {
+      if (process.env.NODE_ENV === 'production') console.error(`[EmailService] ${why}: no reset link sent to ${email}`);
+      else console.log(`[EmailService] ${why}; password reset link for ${email}: ${resetUrl}`);
+    };
+
     if (!this.resend) {
-      console.log(`[EmailService] Password reset link for ${email}: ${resetUrl} (token: ${resetToken})`);
+      logLink('No email provider configured');
       return;
     }
 
@@ -32,7 +38,7 @@ export class EmailService {
       console.log(`[EmailService] Password reset email sent to ${email}`);
     } catch (err) {
       console.error('[EmailService] Failed to send password reset email:', err);
-      console.log(`[EmailService] Fallback reset link for ${email}: ${resetUrl} (token: ${resetToken})`);
+      logLink('Sending failed');
     }
   }
 }
