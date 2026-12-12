@@ -43,7 +43,8 @@ function png(): Blob {
 }
 
 describe.skipIf(!API)('Listings API (e2e)', () => {
-  const stamp = Date.now();
+  // Test files run in parallel and also name things with Date.now(): keep this marker unique to this file.
+  const stamp = `${Date.now()}-listings`;
   const city = `Testville${stamp}`;
   let owner = '';
   let propertyId = '';

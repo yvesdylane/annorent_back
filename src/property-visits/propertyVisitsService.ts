@@ -3,6 +3,10 @@ import { DatabaseService } from '../db/databaseService.js';
 import { CreatePropertyVisitDto } from './dto/createPropertyVisitDto.js';
 import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto.js';
 
+/** A visit and who asked for it (the owner needs a name and a number to call). */
+const VISIT_COLUMNS = `pv.*, u.name AS visitor_name, u.phone_number AS visitor_phone`;
+const VISIT_FROM = `public.property_visits pv JOIN public.users u ON u.user_id = pv.user_id`;
+
 @Injectable()
 export class PropertyVisitsService {
   constructor(private readonly db: DatabaseService) {}
@@ -29,10 +33,10 @@ export class PropertyVisitsService {
     const result = await this.db.query(
       `INSERT INTO public.property_visits (user_id, property_id, unit_id, scheduled_time, status)
        VALUES ($1, $2, $3, $4, 'requested')
-       RETURNING *`,
+       RETURNING visit_id`,
       [userId, dto.propertyId, dto.unitId || null, scheduled.toISOString()],
     );
-    return result.rows[0];
+    return this.withVisitor(result.rows[0].visit_id);
   }
 
   async findAll(userId: string, role: string, pagination: PaginationDto): Promise<PaginatedResult<any>> {
@@ -46,14 +50,14 @@ export class PropertyVisitsService {
 
     if (role === 'admin') {
       countQuery = `SELECT COUNT(*)::int AS total FROM public.property_visits`;
-      dataQuery = `SELECT * FROM public.property_visits ORDER BY scheduled_time DESC LIMIT $1 OFFSET $2`;
+      dataQuery = `SELECT ${VISIT_COLUMNS} FROM ${VISIT_FROM} ORDER BY pv.scheduled_time DESC LIMIT $1 OFFSET $2`;
       params.push(limit, offset);
     } else if (role === 'owner') {
       countQuery = `SELECT COUNT(*)::int AS total FROM public.property_visits pv
         JOIN public.properties p ON p.property_id = pv.property_id
         JOIN public.business_accounts ba ON ba.account_id = p.account_id
         WHERE ba.user_id = $1`;
-      dataQuery = `SELECT pv.* FROM public.property_visits pv
+      dataQuery = `SELECT ${VISIT_COLUMNS} FROM ${VISIT_FROM}
         JOIN public.properties p ON p.property_id = pv.property_id
         JOIN public.business_accounts ba ON ba.account_id = p.account_id
         WHERE ba.user_id = $1
@@ -61,7 +65,7 @@ export class PropertyVisitsService {
       params.push(userId, limit, offset);
     } else {
       countQuery = `SELECT COUNT(*)::int AS total FROM public.property_visits WHERE user_id = $1`;
-      dataQuery = `SELECT * FROM public.property_visits WHERE user_id = $1 ORDER BY scheduled_time DESC LIMIT $2 OFFSET $3`;
+      dataQuery = `SELECT ${VISIT_COLUMNS} FROM ${VISIT_FROM} WHERE pv.user_id = $1 ORDER BY pv.scheduled_time DESC LIMIT $2 OFFSET $3`;
       params.push(userId, limit, offset);
     }
 
@@ -77,10 +81,22 @@ export class PropertyVisitsService {
     };
   }
 
+  private async withVisitor(visitId: string) {
+    const result = await this.db.query(`SELECT ${VISIT_COLUMNS} FROM ${VISIT_FROM} WHERE pv.visit_id = $1`, [visitId]);
+    return result.rows[0];
+  }
+
+  private async setStatus(visitId: string, status: string, scheduledTime?: string) {
+    await this.db.query(
+      `UPDATE public.property_visits SET status = $2, scheduled_time = COALESCE($3, scheduled_time), updated_at = now() WHERE visit_id = $1`,
+      [visitId, status, scheduledTime ?? null],
+    );
+    return this.withVisitor(visitId);
+  }
+
   async findOne(userId: string, role: string, visitId: string) {
-    const result = await this.db.query(`SELECT * FROM public.property_visits WHERE visit_id = $1`, [visitId]);
-    if (!result.rows[0]) throw new NotFoundException('Visit not found');
-    const visit = result.rows[0];
+    const visit = await this.withVisitor(visitId);
+    if (!visit) throw new NotFoundException('Visit not found');
     if (role === 'admin') return visit;
     if (visit.user_id === userId) return visit;
     if (role === 'owner') {
@@ -112,22 +128,28 @@ export class PropertyVisitsService {
 
   async confirm(userId: string, role: string, visitId: string) {
     const visit = await this.assertOwnerOrAdmin(userId, role, visitId);
-    if (visit.status !== 'requested') throw new BadRequestException('Only requested visits can be confirmed');
-    const result = await this.db.query(
-      `UPDATE public.property_visits SET status = 'confirmed', updated_at = now() WHERE visit_id = $1 RETURNING *`,
-      [visitId],
-    );
-    return result.rows[0];
+    if (visit.status !== 'requested' && visit.status !== 'rescheduled') {
+      throw new BadRequestException('Only requested or rescheduled visits can be confirmed');
+    }
+    return this.setStatus(visitId, 'confirmed');
   }
 
   async complete(userId: string, role: string, visitId: string) {
     const visit = await this.assertOwnerOrAdmin(userId, role, visitId);
     if (visit.status !== 'confirmed') throw new BadRequestException('Only confirmed visits can be completed');
-    const result = await this.db.query(
-      `UPDATE public.property_visits SET status = 'completed', updated_at = now() WHERE visit_id = $1 RETURNING *`,
-      [visitId],
-    );
-    return result.rows[0];
+    return this.setStatus(visitId, 'completed');
+  }
+
+  /** The owner (or an admin) suggests another time; the visit is then "rescheduled" until confirmed or cancelled. */
+  async reschedule(userId: string, role: string, visitId: string, scheduledTime: string) {
+    const visit = await this.assertOwnerOrAdmin(userId, role, visitId);
+    if (!['requested', 'confirmed', 'rescheduled'].includes(visit.status)) {
+      throw new BadRequestException('Only requested, confirmed or rescheduled visits can be moved');
+    }
+    const scheduled = new Date(scheduledTime);
+    if (isNaN(scheduled.getTime())) throw new BadRequestException('Invalid scheduledTime');
+    if (scheduled <= new Date()) throw new BadRequestException('scheduledTime must be in the future');
+    return this.setStatus(visitId, 'rescheduled', scheduled.toISOString());
   }
 
   async cancel(userId: string, role: string, visitId: string) {
@@ -148,10 +170,6 @@ export class PropertyVisitsService {
       );
       if (owner.rows[0]?.user_id !== userId) throw new ForbiddenException('Not allowed');
     }
-    const result = await this.db.query(
-      `UPDATE public.property_visits SET status = 'cancelled', updated_at = now() WHERE visit_id = $1 RETURNING *`,
-      [visitId],
-    );
-    return result.rows[0];
+    return this.setStatus(visitId, 'cancelled');
   }
 }

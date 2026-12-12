@@ -117,6 +117,7 @@ export const VisitStatus = {
   Confirmed: 'confirmed',
   Completed: 'completed',
   Cancelled: 'cancelled',
+  Rescheduled: 'rescheduled',
 } as const;
 export type VisitStatus = (typeof VisitStatus)[keyof typeof VisitStatus];
 
