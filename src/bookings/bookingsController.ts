@@ -52,6 +52,27 @@ export class BookingsController {
     return this.bookingsService.decline(userId, role, id);
   }
 
+  /** The unit's owner (or an admin) records the guest's arrival. */
+  @Post(':id/check-in')
+  checkIn(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    const userId = req.user?.userId || req.user?.sub;
+    return this.bookingsService.checkIn(userId, req.user?.role, id);
+  }
+
+  /** The unit's owner (or an admin) records the guest's departure. */
+  @Post(':id/check-out')
+  checkOut(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    const userId = req.user?.userId || req.user?.sub;
+    return this.bookingsService.checkOut(userId, req.user?.role, id);
+  }
+
+  /** The unit's owner (or an admin) cancels a confirmed booking. */
+  @Post(':id/host-cancel')
+  hostCancel(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    const userId = req.user?.userId || req.user?.sub;
+    return this.bookingsService.hostCancel(userId, req.user?.role, id);
+  }
+
   @Post(':id/cancel')
   cancel(@Req() req: any, @Param('id') id: string) {
     const userId = req.user?.userId || req.user?.sub;

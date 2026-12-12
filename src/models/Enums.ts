@@ -84,6 +84,7 @@ export const BookingStatus = {
   Cancelled: 'cancelled',
   Completed: 'completed',
   Declined: 'declined',
+  CheckedIn: 'checked_in',
 } as const;
 export type BookingStatus = (typeof BookingStatus)[keyof typeof BookingStatus];
 
