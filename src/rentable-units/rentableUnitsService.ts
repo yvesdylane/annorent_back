@@ -1,3 +1,4 @@
+import { IS_RENTED, NOT_RENTED } from '../common/rented.js';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../db/databaseService.js';
 import { CreateRentableUnitDto } from './dto/createRentableUnitDto.js';
@@ -16,7 +17,7 @@ const UNIT_COLUMNS = `ru.*, p.name AS property_name, p.property_type, p.city, p.
  * Public lists hide units the owner paused (status 'maintenance'), and anything
  * not yet visible: unverified owner or not approved by an admin (issue #55).
  */
-const PUBLICLY_LISTED = `ru.status = 'available' AND ${UNIT_VISIBLE}`;
+const PUBLICLY_LISTED = `ru.status = 'available' AND ${UNIT_VISIBLE} AND ${NOT_RENTED}`;
 const PUBLIC_FROM = `public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id ${BA_JOIN}`;
 
 /** Changing these sends a home back to review; status, furnished and dates don't. */
@@ -174,7 +175,7 @@ export class RentableUnitsService {
     const totalItems = count.rows[0]?.total || 0;
     const result = await this.db.query(
       `SELECT ${UNIT_COLUMNS}, p.review_status AS property_review_status, p.review_note AS property_review_note,
-         ba.verification_status AS owner_verification, ${UNIT_VISIBLE} AS visible
+         ba.verification_status AS owner_verification, ${UNIT_VISIBLE} AS visible, ${IS_RENTED} AS rented
        FROM public.rentable_units ru
        JOIN public.properties p ON p.property_id = ru.property_id
        JOIN public.business_accounts ba ON ba.account_id = p.account_id

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwtAuthGuard.js';
 import { AgreementsService } from './agreementsService.js';
 import { CreateAgreementDto } from './dto/createAgreementDto.js';
@@ -23,23 +23,33 @@ export class AgreementsController {
   }
 
   @Get(':id')
-  findOne(@Req() req: any, @Param('id') id: string) {
+  findOne(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const userId = req.user?.userId || req.user?.sub;
     const role = req.user?.role;
     return this.agreementsService.findOne(userId, role, id);
   }
 
   @Post(':id/accept')
-  accept(@Req() req: any, @Param('id') id: string) {
+  accept(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const userId = req.user?.userId || req.user?.sub;
     const role = req.user?.role;
     return this.agreementsService.accept(userId, role, id);
   }
 
   @Post(':id/cancel')
-  cancel(@Req() req: any, @Param('id') id: string) {
+  cancel(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const userId = req.user?.userId || req.user?.sub;
     const role = req.user?.role;
     return this.agreementsService.cancel(userId, role, id);
+  }
+
+  @Post(':id/decline')
+  decline(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.agreementsService.decline(req.user?.userId || req.user?.sub, req.user?.role, id);
+  }
+
+  @Post(':id/end')
+  end(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.agreementsService.end(req.user?.userId || req.user?.sub, req.user?.role, id);
   }
 }

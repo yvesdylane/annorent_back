@@ -1,4 +1,4 @@
-import { IsDateString, IsEnum, IsNumber, IsOptional, IsUUID, Min } from 'class-validator';
+import { IsDateString, IsEnum, IsNumber, IsOptional, IsString, IsUUID, Length, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export enum BillingIntervalDto {
@@ -8,8 +8,21 @@ export enum BillingIntervalDto {
 }
 
 export class CreateAgreementDto {
+  /** The home; optional when visitId is given (the viewing's home). */
   @IsUUID()
-  unitId: string;
+  @IsOptional()
+  unitId?: string;
+
+  /** Propose to the person who viewed the home (issue #67). */
+  @IsUUID()
+  @IsOptional()
+  visitId?: string;
+
+  /** Extra terms the tenant reads before accepting (deposit, notice period…). */
+  @IsString()
+  @IsOptional()
+  @Length(0, 2000)
+  terms?: string;
 
   @IsUUID()
   @IsOptional()
