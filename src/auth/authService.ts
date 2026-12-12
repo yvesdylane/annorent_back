@@ -205,10 +205,12 @@ export class AuthService {
     );
   }
 
-  async requestPasswordReset(email: string): Promise<{ message: string; resetToken?: string }> {
+  /** Same answer whether or not the account exists; the token only ever leaves by email. */
+  async requestPasswordReset(email: string): Promise<{ message: string }> {
+    const response = { message: 'If an account with that email exists, a password reset link has been sent' };
     const user = await this.userService.findByEmail(email);
     if (!user) {
-      return { message: 'If an account with that email exists, a password reset link has been sent' };
+      return response;
     }
 
     const token = randomBytes(32).toString('hex');
@@ -228,11 +230,7 @@ export class AuthService {
       console.error('[AuthService] Failed to send reset email:', err);
     }
 
-    if (process.env.NODE_ENV !== 'production') {
-      return { message: 'If an account with that email exists, a password reset link has been sent', resetToken: token };
-    }
-
-    return { message: 'If an account with that email exists, a password reset link has been sent' };
+    return response;
   }
 
   async resetPassword(token: string, newPassword: string): Promise<{ message: string }> {
