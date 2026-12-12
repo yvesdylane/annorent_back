@@ -1,7 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../auth/guards/jwtAuthGuard.js';
-import { RequireVerifiedOwnerGuard } from '../auth/guards/requireVerifiedOwnerGuard.js';
 import { MediaService } from './mediaService.js';
 import * as fs from 'fs';
 import type { Response } from 'express';
@@ -11,7 +10,7 @@ export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
 
   @Post('upload')
-  @UseGuards(JwtAuthGuard, RequireVerifiedOwnerGuard)
+  @UseGuards(JwtAuthGuard)
   @UseInterceptors(FileInterceptor('file'))
   upload(
     @Req() req: any,
@@ -50,7 +49,7 @@ export class MediaController {
   }
 
   @Delete(':mediaId')
-  @UseGuards(JwtAuthGuard, RequireVerifiedOwnerGuard)
+  @UseGuards(JwtAuthGuard)
   remove(@Req() req: any, @Param('mediaId') mediaId: string) {
     const userId = req.user?.userId || req.user?.sub;
     return this.mediaService.remove(userId, mediaId);

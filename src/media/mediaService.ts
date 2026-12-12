@@ -27,7 +27,6 @@ export class MediaService {
       );
       if (!result.rows[0]) throw new NotFoundException('Property not found');
       if (result.rows[0].user_id !== userId) throw new ForbiddenException('You do not own this property');
-      if (result.rows[0].verification_status !== 'verified') throw new ForbiddenException('Business account must be verified');
       return;
     }
 
@@ -42,7 +41,6 @@ export class MediaService {
       );
       if (!result.rows[0]) throw new NotFoundException('Rentable unit not found');
       if (result.rows[0].user_id !== userId) throw new ForbiddenException('You do not own this unit');
-      if (result.rows[0].verification_status !== 'verified') throw new ForbiddenException('Business account must be verified');
       return;
     }
   }
@@ -103,7 +101,6 @@ export class MediaService {
       );
       if (!p.rows[0]) throw new NotFoundException('Property not found');
       if (p.rows[0].user_id !== userId) throw new ForbiddenException('You do not own this media');
-      if (p.rows[0].verification_status !== 'verified') throw new ForbiddenException('Business account must be verified');
     } else if (media.unit_id) {
       const u = await this.db.query(
         `SELECT ba.user_id, ba.verification_status FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id JOIN public.business_accounts ba ON ba.account_id = p.account_id WHERE ru.unit_id = $1`,
@@ -111,7 +108,6 @@ export class MediaService {
       );
       if (!u.rows[0]) throw new NotFoundException('Unit not found');
       if (u.rows[0].user_id !== userId) throw new ForbiddenException('You do not own this media');
-      if (u.rows[0].verification_status !== 'verified') throw new ForbiddenException('Business account must be verified');
     } else {
       throw new BadRequestException('Invalid media');
     }

@@ -5,6 +5,7 @@ import { UpdatePropertyDto } from './dto/updatePropertyDto.js';
 import { ListPropertiesDto } from './dto/listPropertiesDto.js';
 import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto.js';
 import { getPaginationParams, paginate } from '../common/pagination.helper.js';
+import { PROPERTY_VISIBLE } from '../common/visibility.js';
 
 /**
  * Columns any visitor may see. `gps` and `street` are deliberately absent: the
@@ -27,7 +28,8 @@ const PUBLIC_COLUMNS = `
      WHERE m.property_id = p.property_id AND m.type = 'photo' AND m.status = 'ready'
      ORDER BY m.position ASC, m.created_at ASC LIMIT 1) AS cover_media_id,
   (SELECT COUNT(*)::int FROM public.rentable_units ru
-     WHERE ru.property_id = p.property_id AND ru.archived_at IS NULL) AS unit_count,
+     WHERE ru.property_id = p.property_id AND ru.archived_at IS NULL
+       AND (p.property_type = 'hotel' OR ru.review_status = 'approved')) AS unit_count,
   cheapest.price_amount AS min_price,
   cheapest.pricing_model AS min_price_model`;
 
@@ -35,11 +37,13 @@ const CHEAPEST_UNIT_JOIN = `
   LEFT JOIN LATERAL (
     SELECT ru.price_amount, ru.pricing_model FROM public.rentable_units ru
     WHERE ru.property_id = p.property_id AND ru.archived_at IS NULL
+      AND (p.property_type = 'hotel' OR ru.review_status = 'approved')
     ORDER BY ru.price_amount ASC LIMIT 1
   ) cheapest ON true`;
 
 /** Owner-only extras: the precise address. */
 const OWNER_COLUMNS = `${PUBLIC_COLUMNS},
+  p.review_status, p.review_note, ba.verification_status AS owner_verification, ${PROPERTY_VISIBLE} AS visible,
   p.street,
   CASE WHEN p.gps IS NULL THEN NULL ELSE ST_Y(p.gps::geometry) END AS lat,
   CASE WHEN p.gps IS NULL THEN NULL ELSE ST_X(p.gps::geometry) END AS lng,
@@ -62,16 +66,16 @@ export class PropertyService {
   constructor(private readonly db: DatabaseService) {}
 
   async create(userId: string, dto: CreatePropertyDto) {
-    const ba = await this.db.query(
-      `SELECT account_id, verification_status FROM public.business_accounts WHERE user_id = $1`,
+    // Owners can list before verification (issue #55): the business account is
+    // created, unverified, on the first listing; nothing is visible until it's verified.
+    await this.db.query(
+      `INSERT INTO public.business_accounts (user_id, business_name)
+       SELECT user_id, name FROM public.users WHERE user_id = $1
+       ON CONFLICT (user_id) DO NOTHING`,
       [userId],
     );
-    if (!ba.rows[0]) {
-      throw new ForbiddenException('Business account required to list properties');
-    }
-    if (ba.rows[0].verification_status !== 'verified') {
-      throw new ForbiddenException('Business account must be verified');
-    }
+    const ba = await this.db.query(`SELECT account_id FROM public.business_accounts WHERE user_id = $1`, [userId]);
+    if (!ba.rows[0]) throw new ForbiddenException('Account not found');
 
     const hasGps = dto.lat !== undefined && dto.lng !== undefined;
     const result = await this.db.query(
@@ -110,7 +114,7 @@ export class PropertyService {
 
   async listAll(query?: ListPropertiesDto): Promise<PaginatedResult<any>> {
     const { page, limit, offset } = getPaginationParams(query?.page, query?.limit);
-    const conditions = ['p.archived_at IS NULL'];
+    const conditions = ['p.archived_at IS NULL', PROPERTY_VISIBLE];
     const params: unknown[] = [];
     if (query?.propertyType) {
       params.push(query.propertyType);
@@ -127,7 +131,10 @@ export class PropertyService {
     }
     const where = conditions.join(' AND ');
 
-    const count = await this.db.query(`SELECT COUNT(*)::int AS total FROM public.properties p WHERE ${where}`, params);
+    const count = await this.db.query(
+      `SELECT COUNT(*)::int AS total FROM public.properties p JOIN public.business_accounts ba ON ba.account_id = p.account_id WHERE ${where}`,
+      params,
+    );
     const totalItems = count.rows[0]?.total || 0;
     const result = await this.db.query(
       `SELECT ${PUBLIC_COLUMNS} FROM public.properties p
@@ -144,7 +151,8 @@ export class PropertyService {
   /** Distinct cities that have at least one live listing, for search filters. */
   async listCities(): Promise<string[]> {
     const result = await this.db.query(
-      `SELECT DISTINCT initcap(city) AS city FROM public.properties WHERE archived_at IS NULL ORDER BY 1`,
+      `SELECT DISTINCT initcap(p.city) AS city FROM public.properties p JOIN public.business_accounts ba ON ba.account_id = p.account_id
+       WHERE p.archived_at IS NULL AND ${PROPERTY_VISIBLE} ORDER BY 1`,
     );
     return result.rows.map((r) => r.city as string);
   }
@@ -175,7 +183,7 @@ export class PropertyService {
       `SELECT ${PUBLIC_COLUMNS} FROM public.properties p
        JOIN public.business_accounts ba ON ba.account_id = p.account_id
        ${CHEAPEST_UNIT_JOIN}
-       WHERE p.property_id = $1 AND p.archived_at IS NULL`,
+       WHERE p.property_id = $1 AND p.archived_at IS NULL AND ${PROPERTY_VISIBLE}`,
       [propertyId],
     );
     if (!result.rows[0]) throw new NotFoundException('Property not found');
@@ -225,12 +233,26 @@ export class PropertyService {
     }
 
     if (fields.length > 0) {
+      // Content changes go back to review (issue #55): a hotel as a whole, or the
+      // homes of a building, since they show the building's details.
+      const before = await this.db.query(`SELECT property_type, review_status FROM public.properties WHERE property_id = $1`, [propertyId]);
+      const isHotel = before.rows[0]?.property_type === 'hotel';
+      if (isHotel && before.rows[0]?.review_status !== 'pending_review') {
+        fields.push(`review_status = 'pending_review'`, `review_note = NULL`, `submitted_at = now()`);
+      }
       values.push(propertyId);
       await this.db.query(
         `UPDATE public.properties SET ${fields.join(', ')}, updated_at = now()
          WHERE property_id = $${values.length} AND archived_at IS NULL`,
         values,
       );
+      if (!isHotel) {
+        await this.db.query(
+          `UPDATE public.rentable_units SET review_status = 'pending_review', review_note = NULL, submitted_at = now(), updated_at = now()
+           WHERE property_id = $1 AND archived_at IS NULL AND review_status <> 'pending_review'`,
+          [propertyId],
+        );
+      }
     }
     return this.getOwned(userId, propertyId);
   }

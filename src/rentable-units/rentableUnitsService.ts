@@ -4,6 +4,7 @@ import { CreateRentableUnitDto } from './dto/createRentableUnitDto.js';
 import { UpdateRentableUnitDto } from './dto/updateRentableUnitDto.js';
 import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto.js';
 import { getPaginationParams, paginate } from '../common/pagination.helper.js';
+import { BA_JOIN, UNIT_VISIBLE } from '../common/visibility.js';
 
 const UNIT_COLUMNS = `ru.*, p.name AS property_name, p.property_type, p.city, p.town, p.area,
   (SELECT m.media_id FROM public.media m
@@ -11,8 +12,15 @@ const UNIT_COLUMNS = `ru.*, p.name AS property_name, p.property_type, p.city, p.
        AND (m.unit_id = ru.unit_id OR m.property_id = ru.property_id)
      ORDER BY (m.unit_id IS NULL), m.position ASC, m.created_at ASC LIMIT 1) AS cover_media_id`;
 
-/** Public lists hide units the owner paused (status 'maintenance'). */
-const PUBLICLY_LISTED = `ru.status = 'available'`;
+/**
+ * Public lists hide units the owner paused (status 'maintenance'), and anything
+ * not yet visible: unverified owner or not approved by an admin (issue #55).
+ */
+const PUBLICLY_LISTED = `ru.status = 'available' AND ${UNIT_VISIBLE}`;
+const PUBLIC_FROM = `public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id ${BA_JOIN}`;
+
+/** Changing these sends a home back to review; status, furnished and dates don't. */
+const REVIEWED_FIELDS = ['name', 'unitType', 'pricingModel', 'priceAmount', 'capacity', 'bedrooms', 'bathrooms', 'areaSqm', 'description', 'beds'];
 
 @Injectable()
 export class RentableUnitsService {
@@ -20,7 +28,7 @@ export class RentableUnitsService {
 
   private async getPropertyWithOwnership(propertyId: string, userId: string) {
     const result = await this.db.query(
-      `SELECT p.property_id, p.property_type, p.account_id, ba.user_id, ba.verification_status
+      `SELECT p.property_id, p.property_type, p.account_id, ba.user_id
        FROM public.properties p
        JOIN public.business_accounts ba ON ba.account_id = p.account_id
        WHERE p.property_id = $1 AND p.archived_at IS NULL`,
@@ -28,7 +36,7 @@ export class RentableUnitsService {
     );
     if (!result.rows[0]) throw new NotFoundException('Property not found');
     if (result.rows[0].user_id !== userId) throw new ForbiddenException('You do not own this property');
-    if (result.rows[0].verification_status !== 'verified') throw new ForbiddenException('Business account must be verified');
+    // Owners can list before verification: listings stay hidden until it's done (issue #55).
     return result.rows[0];
   }
 
@@ -52,8 +60,8 @@ export class RentableUnitsService {
     if (dto.capacity < 1) throw new BadRequestException('capacity must be > 0');
 
     const result = await this.db.query(
-      `INSERT INTO public.rentable_units (property_id, name, unit_type, pricing_model, price_amount, capacity, bedrooms, bathrooms, area_sqm, status, description, beds, furnished, available_from)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      `INSERT INTO public.rentable_units (property_id, name, unit_type, pricing_model, price_amount, capacity, bedrooms, bathrooms, area_sqm, status, description, beds, furnished, available_from, review_status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        RETURNING *`,
       [
         dto.propertyId,
@@ -70,6 +78,8 @@ export class RentableUnitsService {
         dto.beds?.trim() || null,
         dto.furnished ?? false,
         dto.availableFrom || null,
+        // A hotel room is reviewed with its hotel; a home waits for its own review.
+        property.property_type === 'hotel' ? 'approved' : 'pending_review',
       ],
     );
     return result.rows[0];
@@ -104,10 +114,10 @@ export class RentableUnitsService {
       params.push(filters.maxPrice);
     }
 
-    const count = await this.db.query(`SELECT COUNT(*)::int as total FROM public.rentable_units ru WHERE ${conditions.join(' AND ')}`, params);
+    const count = await this.db.query(`SELECT COUNT(*)::int as total FROM ${PUBLIC_FROM} WHERE ${conditions.join(' AND ')}`, params);
     const totalItems = count.rows[0]?.total || 0;
     const result = await this.db.query(
-      `SELECT ${UNIT_COLUMNS} FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')} ORDER BY ru.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
+      `SELECT ${UNIT_COLUMNS} FROM ${PUBLIC_FROM} WHERE ${conditions.join(' AND ')} ORDER BY ru.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
       [...params, limit, offset],
     );
     return paginate(result.rows, totalItems, page, limit);
@@ -142,15 +152,16 @@ export class RentableUnitsService {
       params.push(filters.city);
     }
 
-    const count = await this.db.query(`SELECT COUNT(*)::int as total FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')}`, params);
+    const count = await this.db.query(`SELECT COUNT(*)::int as total FROM ${PUBLIC_FROM} WHERE ${conditions.join(' AND ')}`, params);
     const totalItems = count.rows[0]?.total || 0;
     const result = await this.db.query(
-      `SELECT ${UNIT_COLUMNS} FROM public.rentable_units ru JOIN public.properties p ON p.property_id = ru.property_id WHERE ${conditions.join(' AND ')} ORDER BY ru.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
+      `SELECT ${UNIT_COLUMNS} FROM ${PUBLIC_FROM} WHERE ${conditions.join(' AND ')} ORDER BY ru.created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
       [...params, limit, offset],
     );
     return paginate(result.rows, totalItems, page, limit);
   }
 
+  /** The owner's own units: with the review state and whether the account is verified. */
   async listMine(userId: string, pagination?: PaginationDto): Promise<PaginatedResult<any>> {
     const { page, limit, offset } = getPaginationParams(pagination?.page, pagination?.limit);
     const count = await this.db.query(
@@ -162,7 +173,9 @@ export class RentableUnitsService {
     );
     const totalItems = count.rows[0]?.total || 0;
     const result = await this.db.query(
-      `SELECT ${UNIT_COLUMNS} FROM public.rentable_units ru
+      `SELECT ${UNIT_COLUMNS}, p.review_status AS property_review_status, p.review_note AS property_review_note,
+         ba.verification_status AS owner_verification, ${UNIT_VISIBLE} AS visible
+       FROM public.rentable_units ru
        JOIN public.properties p ON p.property_id = ru.property_id
        JOIN public.business_accounts ba ON ba.account_id = p.account_id
        WHERE ba.user_id = $1 AND ru.archived_at IS NULL AND p.archived_at IS NULL
@@ -184,10 +197,15 @@ export class RentableUnitsService {
     return result.rows[0];
   }
 
-  /** Public view of a unit: no owner identifiers. */
+  /** Public view of a unit: only if visible to others, without owner identifiers or review notes. */
   async getPublicById(unitId: string) {
-    const unit = await this.getById(unitId);
-    delete unit.owner_id;
+    const result = await this.db.query(
+      `SELECT ${UNIT_COLUMNS} FROM ${PUBLIC_FROM}
+       WHERE ru.unit_id = $1 AND ru.archived_at IS NULL AND p.archived_at IS NULL AND ${UNIT_VISIBLE}`,
+      [unitId],
+    );
+    if (!result.rows[0]) throw new NotFoundException('Rentable unit not found');
+    const { review_note: _note, reviewed_by: _by, ...unit } = result.rows[0];
     return unit;
   }
 
@@ -226,6 +244,11 @@ export class RentableUnitsService {
       }
     }
     if (fields.length === 0) return unit;
+    // Content changes on a home go back to review (hotel rooms follow their hotel).
+    const contentChanged = REVIEWED_FIELDS.some((k) => (dto as Record<string, unknown>)[k] !== undefined);
+    if (contentChanged && unit.property_type !== 'hotel' && unit.review_status !== 'pending_review') {
+      fields.push(`review_status = 'pending_review'`, `review_note = NULL`, `submitted_at = now()`);
+    }
     values.push(unitId);
     const result = await this.db.query(
       `UPDATE public.rentable_units SET ${fields.join(', ')}, updated_at = now() WHERE unit_id = $${idx} AND archived_at IS NULL RETURNING *`,

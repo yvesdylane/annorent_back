@@ -63,6 +63,8 @@ describe.skipIf(!API)('Inquiries (e2e)', () => {
     propertyId = building.body.property_id;
     const unit = await call('POST', '/rentable-units', { propertyId, name: 'Flat 1', unitType: 'apartment', pricingModel: 'monthly', priceAmount: 200000, capacity: 3 }, owner);
     unitId = unit.body.unit_id;
+    // Listings wait for review (issue #55).
+    expect((await call('POST', `/admin/moderation/property/${unitId}/approve`, undefined, admin.body.accessToken)).status).toBe(201);
 
     guest = await register('E2E Asker', `e2e.inq.guest.${stamp}@annorent.test`, `+2376${String(stamp).slice(-8)}`);
     stranger = await register('E2E Stranger', `e2e.inq.stranger.${stamp}@annorent.test`);

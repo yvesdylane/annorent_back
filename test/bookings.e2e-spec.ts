@@ -73,6 +73,8 @@ describe.skipIf(!API)('Bookings: requests and host decisions (e2e)', () => {
 
     const hotel = await call('POST', '/properties', { propertyType: 'hotel', name: `Hôtel E2E ${stamp}`, city: 'Kribi', town: 'Kribi', area: 'Ngoyè' }, owner);
     expect(hotel.status).toBe(201);
+    // Listings wait for review (issue #55): the hotel is approved as a whole.
+    expect((await call('POST', `/admin/moderation/stay/${hotel.body.property_id}/approve`, undefined, admin.body.accessToken)).status).toBe(201);
     const room = await call(
       'POST',
       '/rentable-units',

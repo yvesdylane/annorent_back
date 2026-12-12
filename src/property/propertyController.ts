@@ -1,6 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwtAuthGuard.js';
-import { RequireVerifiedOwnerGuard } from '../auth/guards/requireVerifiedOwnerGuard.js';
 import { PropertyService } from './propertyService.js';
 import { CreatePropertyDto } from './dto/createPropertyDto.js';
 import { UpdatePropertyDto } from './dto/updatePropertyDto.js';
@@ -41,21 +40,21 @@ export class PropertyController {
   }
 
   @Post()
-  @UseGuards(JwtAuthGuard, RequireVerifiedOwnerGuard)
+  @UseGuards(JwtAuthGuard)
   create(@Req() req: any, @Body() dto: CreatePropertyDto) {
     const userId = req.user?.userId || req.user?.sub;
     return this.propertyService.create(userId, dto);
   }
 
   @Patch(':id')
-  @UseGuards(JwtAuthGuard, RequireVerifiedOwnerGuard)
+  @UseGuards(JwtAuthGuard)
   update(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePropertyDto) {
     const userId = req.user?.userId || req.user?.sub;
     return this.propertyService.update(userId, id, dto);
   }
 
   @Delete(':id')
-  @UseGuards(JwtAuthGuard, RequireVerifiedOwnerGuard)
+  @UseGuards(JwtAuthGuard)
   archive(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const userId = req.user?.userId || req.user?.sub;
     return this.propertyService.archive(userId, id);
