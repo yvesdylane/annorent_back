@@ -10,6 +10,8 @@ export type User = {
   passwordHash: string | null;
   role: StoredUserRole;
   kycStatus: VerificationStatus;
+  /** Set while an admin has suspended the account (issue #57). */
+  suspendedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };

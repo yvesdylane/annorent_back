@@ -38,6 +38,7 @@ class FakeDb {
       );
       return { rows: live ? [{ token_id: live.token_id }] : [] };
     }
+    if (text.startsWith('UPDATE public.users SET last_active_at')) return { rows: [] };
     throw new Error(`Unexpected query in test: ${text}`);
   }
 

@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -52,6 +52,7 @@ export class AuthService {
     if (!valid) {
       throw new UnauthorizedException('Invalid credentials');
     }
+    AuthService.assertNotSuspended(user);
 
     const { accessToken, refreshToken } = await this.issueTokens(user);
     return { user: this.userService.toPublicUser(user), accessToken, refreshToken };
@@ -74,6 +75,10 @@ export class AuthService {
     const user = await this.userService.findById(payload.sub);
     if (!user) {
       throw new UnauthorizedException('Invalid refresh token');
+    }
+    if (user.suspendedAt) {
+      await this.revokeRefreshTokensForUser(payload.sub);
+      throw new UnauthorizedException('This account is suspended');
     }
     const tokens = await this.issueTokens(user);
     return { user: this.userService.toPublicUser(user), ...tokens };
@@ -167,6 +172,8 @@ export class AuthService {
   }
 
   async loginGoogleUser(user: User): Promise<{ user: PublicUser; accessToken: string; refreshToken: string }> {
+    const current = await this.userService.findById((user as any).userId || (user as any).user_id);
+    if (current) AuthService.assertNotSuspended(current);
     const { accessToken, refreshToken } = await this.issueTokens(user);
     return { user: this.userService.toPublicUser(user), accessToken, refreshToken };
   }
@@ -184,7 +191,15 @@ export class AuthService {
     });
     await this.revokeRefreshTokensForUser(userId);
     await this.storeRefreshToken(userId, refreshToken);
+    await this.db.query(`UPDATE public.users SET last_active_at = now() WHERE user_id = $1`, [userId]);
     return { accessToken, refreshToken };
+  }
+
+  /** A suspended account can't sign in (issue #57). Checked after the password, so it reveals nothing to strangers. */
+  static assertNotSuspended(user: User): void {
+    if (user.suspendedAt) {
+      throw new ForbiddenException('This account is suspended. Contact Annorent support if you think this is a mistake.');
+    }
   }
 
   private async storeRefreshToken(userId: string, token: string): Promise<void> {

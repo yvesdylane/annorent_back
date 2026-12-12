@@ -15,6 +15,7 @@ function mapUser(row: any): User {
     kycStatus: row.kyc_status ?? row.kycStatus,
     createdAt: row.created_at ?? row.createdAt,
     updatedAt: row.updated_at ?? row.updatedAt,
+    suspendedAt: row.suspended_at ?? null,
   } as User;
 }
 
@@ -48,7 +49,7 @@ export class UserService {
 
   async findByEmail(email: string): Promise<User | null> {
     const result = await this.db.query(
-      `SELECT user_id, name, email, phone_number, password_hash, role, kyc_status, created_at, updated_at
+      `SELECT user_id, name, email, phone_number, password_hash, role, kyc_status, created_at, updated_at, suspended_at
        FROM public.users
        WHERE lower(email) = lower($1)`,
       [email],
@@ -58,7 +59,7 @@ export class UserService {
 
   async findById(userId: string): Promise<User | null> {
     const result = await this.db.query(
-      `SELECT user_id, name, email, phone_number, password_hash, role, kyc_status, created_at, updated_at
+      `SELECT user_id, name, email, phone_number, password_hash, role, kyc_status, created_at, updated_at, suspended_at
        FROM public.users
        WHERE user_id = $1`,
       [userId],
@@ -68,7 +69,7 @@ export class UserService {
 
   toPublicUser(user: User): PublicUser {
     if (!user) return user;
-    const { passwordHash: _passwordHash, ...publicUser } = user as any;
+    const { passwordHash: _passwordHash, suspendedAt: _suspendedAt, ...publicUser } = user as any;
     return publicUser as PublicUser;
   }
 }
