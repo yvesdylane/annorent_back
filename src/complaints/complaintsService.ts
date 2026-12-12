@@ -40,7 +40,8 @@ export class ComplaintsService {
   ) {}
 
   async create(reporterId: string, dto: NewComplaint) {
-    if (!!dto.listingId === !!dto.userId) throw new BadRequestException('Report either a listing or a user');
+    const aboutUser = !!dto.userId || !!dto.bookingId || !!dto.visitId;
+    if (!!dto.listingId === aboutUser) throw new BadRequestException('Report either a listing or a user');
     const target = dto.listingId ? await this.listingTarget(reporterId, dto) : await this.userTarget(reporterId, dto);
     if (target.againstUserId === reporterId) throw new BadRequestException("You can't report yourself or your own listing");
 
@@ -122,7 +123,10 @@ export class ComplaintsService {
     return { unitId: r.rows[0].unit_id as string, propertyId: null, againstUserId: r.rows[0].user_id as string };
   }
 
-  /** A user can only be reported by the other party of a booking or viewing they share. */
+  /**
+   * A user can only be reported by the other party of a booking or viewing they
+   * share. Without userId the report is about that other party (issue #61).
+   */
   private async userTarget(reporterId: string, dto: NewComplaint) {
     if (!!dto.bookingId === !!dto.visitId) throw new BadRequestException('Report a user through one booking or viewing');
     const r = dto.bookingId
@@ -144,9 +148,9 @@ export class ComplaintsService {
     const link = r.rows[0];
     if (!link) throw new NotFoundException(dto.bookingId ? 'Booking not found' : 'Viewing not found');
     const parties = [link.guest_id, link.owner_id];
-    if (!parties.includes(reporterId) || !parties.includes(dto.userId) || reporterId === dto.userId) {
-      throw new ForbiddenException('You can only report the other person in your own booking or viewing');
-    }
-    return { unitId: null, propertyId: null, againstUserId: dto.userId as string };
+    if (!parties.includes(reporterId)) throw new ForbiddenException('You can only report the other person in your own booking or viewing');
+    const other = reporterId === link.guest_id ? link.owner_id : link.guest_id;
+    if (dto.userId && dto.userId !== other) throw new ForbiddenException('You can only report the other person in your own booking or viewing');
+    return { unitId: null, propertyId: null, againstUserId: other as string };
   }
 }

@@ -94,7 +94,12 @@ describe.skipIf(!API)('Complaints (e2e)', () => {
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ target_kind: 'user', against_name: 'E2E Reporting Guest', reporter_name: 'E2E Reported Owner', booking_id: bookingId });
     userReport = r.body.complaint_id;
-    expect((await call('POST', '/complaints', { userId: ownerId, bookingId, category: 'payment_dispute', message: 'The host asked me to pay again in cash at arrival.' }, guest)).status).toBe(201);
+    // Without userId: the other party of the booking (the owner, for the guest).
+    const byGuest = await call('POST', '/complaints', { bookingId, category: 'payment_dispute', message: 'The host asked me to pay again in cash at arrival.' }, guest);
+    expect(byGuest.status).toBe(201);
+    expect(byGuest.body).toMatchObject({ target_kind: 'user', against_id: ownerId });
+    expect((await call('POST', '/complaints', { userId: guestId, bookingId, category: 'conduct', message: 'Reporting myself should never be possible.' }, guest)).status).toBe(403);
+    expect((await call('POST', '/complaints', { bookingId, category: 'conduct', message: 'A stranger to this booking cannot report.' }, stranger)).status).toBe(403);
   });
 
   it('admins handle reports; the reporter sees the outcome', async () => {
