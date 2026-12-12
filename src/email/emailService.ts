@@ -14,7 +14,7 @@ export class EmailService {
 
   async sendPasswordResetEmail(email: string, resetToken: string): Promise<void> {
     const baseUrl = process.env.APP_URL || process.env.FRONTEND_URL || 'http://localhost:3000';
-    const resetUrl = `${baseUrl}/auth/reset-password?token=${encodeURIComponent(resetToken)}`;
+    const resetUrl = `${baseUrl.replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(resetToken)}`;
     const from = process.env.EMAIL_FROM || 'onboarding@resend.dev';
 
     // Without email, the link is printed for local development only: it lets anyone reset the account.
