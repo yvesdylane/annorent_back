@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Post, Query, Req, Res, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { ParseUUIDPipe, Body, Controller, Get, Param, Post, Query, Req, Res, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../auth/guards/jwtAuthGuard.js';
 import { AdminGuard } from '../auth/guards/adminGuard.js';
 import { KycService } from './kycService.js';
+import { RequestInfoDto } from './dto/requestInfoDto.js';
 import { RejectKycDto } from './dto/rejectKycDto.js';
 import * as fs from 'fs';
 import type { Response } from 'express';
@@ -81,6 +82,13 @@ export class AdminKycController {
   approve(@Req() req: any, @Param('id') id: string) {
     const reviewerId = req.user?.userId || req.user?.sub;
     return this.kycService.approve(id, reviewerId);
+  }
+
+  /** Ask the applicant for a better or missing document instead of rejecting. */
+  @Post(':id/request-info')
+  requestInfo(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RequestInfoDto) {
+    const reviewerId = req.user?.userId || req.user?.sub;
+    return this.kycService.requestInfo(id, reviewerId, dto.message);
   }
 
   @Post(':id/reject')
