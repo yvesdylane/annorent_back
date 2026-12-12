@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../db/databaseService.js';
 import { CreatePropertyDto } from './dto/createPropertyDto.js';
 import { UpdatePropertyDto } from './dto/updatePropertyDto.js';
@@ -22,6 +22,7 @@ const PUBLIC_COLUMNS = `
   p.ownership_verified, p.star_rating, p.rating_average, p.rating_count,
   p.has_parking, p.has_wifi, p.has_pool, p.near_road, p.has_security,
   p.has_elevator, p.has_generator, p.has_water, p.pet_friendly,
+  p.check_in_from, p.check_out_by, p.house_rules,
   p.created_at, p.updated_at,
   ba.business_name,
   (SELECT m.media_id FROM public.media m
@@ -231,13 +232,22 @@ export class PropertyService {
       values.push(dto.lng, dto.lat);
       fields.push(`gps = ST_SetSRID(ST_MakePoint($${values.length - 1}::float8, $${values.length}::float8), 4326)`);
     }
+    if (dto.houseRules !== undefined) set('house_rules', dto.houseRules.map((r) => r.trim()).filter(Boolean));
+    // Times are practical details, not content: they don't send a hotel back to review.
+    const contentChanged = fields.length > 0;
+    if (dto.checkInFrom !== undefined) set('check_in_from', dto.checkInFrom || null);
+    if (dto.checkOutBy !== undefined) set('check_out_by', dto.checkOutBy || null);
+
+    const before = await this.db.query(`SELECT property_type, review_status FROM public.properties WHERE property_id = $1`, [propertyId]);
+    const isHotel = before.rows[0]?.property_type === 'hotel';
+    if (!isHotel && (dto.checkInFrom !== undefined || dto.checkOutBy !== undefined || dto.houseRules !== undefined)) {
+      throw new BadRequestException('Check-in times and house rules are for hotels');
+    }
 
     if (fields.length > 0) {
       // Content changes go back to review (issue #55): a hotel as a whole, or the
       // homes of a building, since they show the building's details.
-      const before = await this.db.query(`SELECT property_type, review_status FROM public.properties WHERE property_id = $1`, [propertyId]);
-      const isHotel = before.rows[0]?.property_type === 'hotel';
-      if (isHotel && before.rows[0]?.review_status !== 'pending_review') {
+      if (contentChanged && isHotel && before.rows[0]?.review_status !== 'pending_review') {
         fields.push(`review_status = 'pending_review'`, `review_note = NULL`, `submitted_at = now()`);
       }
       values.push(propertyId);
@@ -246,7 +256,7 @@ export class PropertyService {
          WHERE property_id = $${values.length} AND archived_at IS NULL`,
         values,
       );
-      if (!isHotel) {
+      if (contentChanged && !isHotel) {
         await this.db.query(
           `UPDATE public.rentable_units SET review_status = 'pending_review', review_note = NULL, submitted_at = now(), updated_at = now()
            WHERE property_id = $1 AND archived_at IS NULL AND review_status <> 'pending_review'`,
