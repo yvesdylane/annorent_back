@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwtAuthGuard.js';
 import { PropertyVisitsService } from './propertyVisitsService.js';
 import { CreatePropertyVisitDto } from './dto/createPropertyVisitDto.js';
 import { PaginationDto } from '../common/dto/pagination.dto.js';
+import { RescheduleVisitDto } from './dto/rescheduleVisitDto.js';
 
 @Controller('property-visits')
 @UseGuards(JwtAuthGuard)
@@ -23,28 +24,35 @@ export class PropertyVisitsController {
   }
 
   @Get(':id')
-  findOne(@Req() req: any, @Param('id') id: string) {
+  findOne(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const userId = req.user?.userId || req.user?.sub;
     const role = req.user?.role;
     return this.propertyVisitsService.findOne(userId, role, id);
   }
 
   @Post(':id/confirm')
-  confirm(@Req() req: any, @Param('id') id: string) {
+  confirm(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const userId = req.user?.userId || req.user?.sub;
     const role = req.user?.role;
     return this.propertyVisitsService.confirm(userId, role, id);
   }
 
   @Post(':id/complete')
-  complete(@Req() req: any, @Param('id') id: string) {
+  complete(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const userId = req.user?.userId || req.user?.sub;
     const role = req.user?.role;
     return this.propertyVisitsService.complete(userId, role, id);
   }
 
+  @Post(':id/reschedule')
+  reschedule(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RescheduleVisitDto) {
+    const userId = req.user?.userId || req.user?.sub;
+    const role = req.user?.role;
+    return this.propertyVisitsService.reschedule(userId, role, id, dto.scheduledTime);
+  }
+
   @Post(':id/cancel')
-  cancel(@Req() req: any, @Param('id') id: string) {
+  cancel(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const userId = req.user?.userId || req.user?.sub;
     const role = req.user?.role;
     return this.propertyVisitsService.cancel(userId, role, id);
