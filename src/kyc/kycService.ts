@@ -376,6 +376,20 @@ export class KycService {
     return { message: 'KYC rejected' };
   }
 
+  /** Ask the applicant for more information; they can then apply again. */
+  async requestInfo(submissionId: string, reviewerId: string, message: string) {
+    const sub = await this.db.query(`SELECT status FROM public.kyc_submissions WHERE id = $1`, [submissionId]);
+    if (!sub.rows[0]) throw new NotFoundException('Submission not found');
+    if (!['pending', 'under_review'].includes(sub.rows[0].status)) {
+      throw new BadRequestException('Only a submission waiting for review can get a request for more information');
+    }
+    await this.db.query(
+      `UPDATE public.kyc_submissions SET status = 'more_info', info_request = $2, reviewed_by = $3, reviewed_at = now(), updated_at = now() WHERE id = $1`,
+      [submissionId, message.trim(), reviewerId],
+    );
+    return { message: 'More information requested' };
+  }
+
   getStorageService() {
     return this.storage;
   }
