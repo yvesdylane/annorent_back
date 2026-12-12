@@ -26,3 +26,24 @@ describe.skipIf(!API)('Auth: forgot password (e2e)', () => {
     expect(Object.keys(known.body)).toEqual(['message']);
   });
 });
+
+describe.skipIf(!API)('Auth: register (e2e)', () => {
+  const stamp = Date.now();
+  const register = (tag: string, phoneNumber: unknown) =>
+    post('/auth/register', { name: 'E2E Phone', email: `e2e.${tag}.${stamp}@annorent.test`, password: 'GuestPass123', phoneNumber });
+
+  it('a phone number already in use is a 409, not a 500', async () => {
+    const phone = `+2376${String(stamp).slice(-8)}`;
+    expect((await register('phone1', phone)).status).toBe(201);
+    const again = await register('phone2', ` ${phone} `);
+    expect(again.status).toBe(409);
+    expect(again.body.message).toBe('Phone number already registered');
+  });
+
+  it('a blank phone number is no phone number, so it never collides', async () => {
+    const first = await register('blank1', '');
+    const second = await register('blank2', '   ');
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(second.body.user.phoneNumber).toBeNull();
+  });
+});
