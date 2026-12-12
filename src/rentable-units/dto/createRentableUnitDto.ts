@@ -1,4 +1,4 @@
-import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { MaxLength, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export enum UnitTypeDto {
@@ -69,4 +69,16 @@ export class CreateRentableUnitDto {
   @IsEnum(UnitStatusDto)
   @IsOptional()
   status?: UnitStatusDto;
+
+  /** What the unit is like, e.g. "Sea view, balcony, quiet floor". */
+  @IsString()
+  @IsOptional()
+  @MaxLength(1000)
+  description?: string;
+
+  /** The beds, e.g. "1 king bed". */
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  beds?: string;
 }

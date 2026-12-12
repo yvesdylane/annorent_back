@@ -159,6 +159,28 @@ describe.skipIf(!API)('Listings API (e2e)', () => {
     expect((await call('GET', '/properties/not-a-uuid')).status).toBe(400);
   });
 
+  it('a unit keeps its description and beds, publicly and for the owner', async () => {
+    const created = await call(
+      'POST',
+      '/rentable-units',
+      { propertyId, name: 'Room 3', unitType: 'room', pricingModel: 'nightly', priceAmount: 30000, capacity: 2, description: '  Garden view, quiet.  ', beds: '1 queen bed' },
+      owner,
+    );
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ description: 'Garden view, quiet.', beds: '1 queen bed' });
+
+    const edited = await call('PUT', `/rentable-units/${created.body.unit_id}`, { beds: '2 single beds' }, owner);
+    expect(edited.body).toMatchObject({ description: 'Garden view, quiet.', beds: '2 single beds' });
+
+    const pub = await call('GET', `/rentable-units/${created.body.unit_id}`);
+    expect(pub.body).toMatchObject({ description: 'Garden view, quiet.', beds: '2 single beds' });
+    const mine = await call('GET', '/rentable-units/mine?limit=100', undefined, owner);
+    expect(mine.body.items.find((u: any) => u.unit_id === created.body.unit_id)).toMatchObject({ beds: '2 single beds' });
+
+    expect((await call('PUT', `/rentable-units/${created.body.unit_id}`, { beds: 'x'.repeat(101) }, owner)).status).toBe(400);
+    expect((await call('DELETE', `/rentable-units/${created.body.unit_id}`, undefined, owner)).status).toBeLessThan(300);
+  });
+
   it('only the owner can edit; archiving hides the property and its units', async () => {
     const stranger = await call('POST', '/auth/register', { name: 'X', email: `x.${stamp}@annorent.test`, password: 'OwnerPass123' });
     expect((await call('PATCH', `/properties/${propertyId}`, { name: 'Hijack' }, stranger.body.accessToken)).status).toBe(403);
