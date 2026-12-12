@@ -62,9 +62,8 @@ export class InquiriesService {
       [userId, propertyId, unitId, dto.message.trim(), dto.contactPhone?.trim() || null],
     );
     const inquiry = await this.one(result.rows[0].inquiry_id);
-    const ownerEmail = await this.db.query(`SELECT email FROM public.users WHERE user_id = $1`, [inquiry.owner_id]);
     void this.email.sendNotification(
-      ownerEmail.rows[0]?.email,
+      await this.emailFor(inquiry.owner_id),
       `New inquiry about ${this.listingTitle(inquiry)}`,
       `${inquiry.sender_name} wrote:\n\n${inquiry.message}\n\nReply from your Annorent inbox: ${this.appUrl('/owner/inquiries')}`,
     );
@@ -99,7 +98,7 @@ export class InquiriesService {
     );
     const updated = await this.one(inquiryId);
     void this.email.sendNotification(
-      updated.sender_email,
+      await this.emailFor(updated.user_id),
       `${updated.owner_name} replied about ${this.listingTitle(updated)}`,
       `${updated.reply}\n\nSee your inquiries: ${this.appUrl('/account/inquiries')}`,
     );
@@ -120,6 +119,13 @@ export class InquiriesService {
       [inquiryId],
     );
     return this.publicView(await this.one(inquiryId), true);
+  }
+
+  /** The user's email, unless they turned off "New messages" emails. */
+  private async emailFor(userId: string): Promise<string | undefined> {
+    const result = await this.db.query(`SELECT email, notification_prefs->>'newMessages' AS new_messages FROM public.users WHERE user_id = $1`, [userId]);
+    const row = result.rows[0];
+    return row && row.new_messages !== 'false' ? row.email : undefined;
   }
 
   private listingTitle(row: any) {
