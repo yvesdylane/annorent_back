@@ -15,7 +15,7 @@ const SELECT = `
          ru.unit_id, ru.name AS unit_name, p.name AS property_name,
          COALESCE(ag.tenant_id, bk.user_id) AS tenant_id, t.name AS tenant_name, t.email AS tenant_email,
          ba.user_id AS owner_id, o.name AS owner_name, o.email AS owner_email, ba.business_name,
-         pay.payment_method, pay.provider_reference AS payment_reference, pay.created_at AS payment_recorded_at,
+         pay.payment_method, pay.payer_reference AS payment_reference, pay.created_at AS payment_recorded_at,
          rc.receipt_id
   FROM public.invoices i
   LEFT JOIN public.agreements ag ON ag.agreement_id = i.agreement_id
@@ -26,7 +26,7 @@ const SELECT = `
   LEFT JOIN public.users t ON t.user_id = COALESCE(ag.tenant_id, bk.user_id)
   LEFT JOIN public.users o ON o.user_id = ba.user_id
   LEFT JOIN LATERAL (
-    SELECT payment_id, payment_method, provider_reference, created_at FROM public.payments
+    SELECT payment_id, payment_method, payer_reference, created_at FROM public.payments
     WHERE invoice_id = i.invoice_id AND status = 'successful' ORDER BY created_at DESC LIMIT 1
   ) pay ON true
   LEFT JOIN public.payment_receipts rc ON rc.payment_id = pay.payment_id`;
@@ -179,9 +179,11 @@ export class InvoicesService {
       );
       if (!updated.rowCount) throw new BadRequestException('Only an unpaid invoice can be marked paid');
       const payment = await client.query(
-        `INSERT INTO public.payments (invoice_id, amount, platform_commission, owner_payout, payment_method, provider_reference, status)
-         VALUES ($1, $2, 0, $2, $3, $4, 'successful') RETURNING payment_id`,
-        [invoiceId, invoice.amount, dto.method, details.reference ?? 'Recorded by the owner'],
+        // provider_reference is unique: owner-recorded payments use the invoice id there
+        // (an invoice is paid once) and keep the tenant's reference apart (issue #72).
+        `INSERT INTO public.payments (invoice_id, amount, platform_commission, owner_payout, payment_method, provider_reference, payer_reference, status)
+         VALUES ($1, $2, 0, $2, $3, $4, $5, 'successful') RETURNING payment_id`,
+        [invoiceId, invoice.amount, dto.method, `owner-recorded:${invoiceId}`, details.reference],
       );
       await client.query(
         `INSERT INTO public.payment_receipts (payment_id, invoice_id, transaction_details, signature_hash) VALUES ($1, $2, $3, $4)`,
