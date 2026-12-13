@@ -6,12 +6,14 @@ import { UpdateRentableUnitDto } from './dto/updateRentableUnitDto.js';
 import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto.js';
 import { getPaginationParams, paginate } from '../common/pagination.helper.js';
 import { BA_JOIN, UNIT_VISIBLE } from '../common/visibility.js';
+import { HAS_TOUR } from '../common/tour.js';
 
 const UNIT_COLUMNS = `ru.*, p.name AS property_name, p.property_type, p.city, p.town, p.area,
   (SELECT m.media_id FROM public.media m
      WHERE m.type = 'photo' AND m.status = 'ready'
        AND (m.unit_id = ru.unit_id OR m.property_id = ru.property_id)
-     ORDER BY (m.unit_id IS NULL), m.position ASC, m.created_at ASC LIMIT 1) AS cover_media_id`;
+     ORDER BY (m.unit_id IS NULL), m.position ASC, m.created_at ASC LIMIT 1) AS cover_media_id,
+  ${HAS_TOUR} AS has_tour`;
 
 /**
  * Public lists hide units the owner paused (status 'maintenance'), and anything
