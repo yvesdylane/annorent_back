@@ -88,6 +88,19 @@ describe.skipIf(!API)('Rent invoices and payments (e2e)', () => {
     expect((await call('POST', `/invoices/${invoiceId}/cancel`, undefined, owner)).status).toBe(400);
   });
 
+  it('several payments may share a reference or have none', async () => {
+    const pay = async (period: string, body: object) => {
+      const inv = await call('POST', '/invoices', { ...invoice(), periodStart: `${period}-01`, periodEnd: `${period}-20`, dueAt: `${period}-05T00:00:00Z` }, owner);
+      return call('POST', `/invoices/${inv.body.invoice_id}/record-payment`, body, owner);
+    };
+    expect((await pay('2031-03', { method: 'cash' })).status).toBe(200);
+    expect((await pay('2031-04', { method: 'cash' })).status).toBe(200);
+    const again = await pay('2031-05', { method: 'mobile_money', reference: 'MP240101.1234' });
+    expect(again.status).toBe(200);
+    expect(again.body.payment_reference).toBe('MP240101.1234');
+    expect((await pay('2031-06', { method: 'cash' })).body.payment_reference).toBeNull();
+  });
+
   it('the owner can cancel an unpaid invoice', async () => {
     const second = await call('POST', '/invoices', { ...invoice(), periodStart: '2031-02-01', periodEnd: '2031-02-28', dueAt: '2031-02-05T00:00:00Z' }, owner);
     expect((await call('POST', `/invoices/${second.body.invoice_id}/cancel`, undefined, owner)).body.status).toBe('cancelled');
