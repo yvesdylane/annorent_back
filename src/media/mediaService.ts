@@ -60,6 +60,8 @@ export class MediaService {
       throw new BadRequestException('Invalid file type. Only images (JPG, PNG, WEBP) and videos (MP4, WEBM) are allowed');
     }
 
+    // Virtual tours are uploaded by admins through /admin/tours (issue #71).
+    if (type === 'tour_3d') throw new BadRequestException('Virtual tours are added by Annorent; send your 360° photos to the team');
     const mediaType = (type as any) || this.getMediaType(file.mimetype);
     const subdir = propertyId ? `properties/${propertyId}` : `units/${unitId}`;
     const uploaded = await this.storage.uploadFile({ file, subdir, maxSizeBytes: MAX_MEDIA_BYTES, allowedMimeTypes: allowed });
@@ -75,7 +77,7 @@ export class MediaService {
 
   async listByProperty(propertyId: string) {
     const result = await this.db.query(
-      `SELECT * FROM public.media WHERE property_id = $1 ORDER BY position ASC, created_at ASC`,
+      `SELECT * FROM public.media WHERE property_id = $1 AND type <> 'tour_3d' ORDER BY position ASC, created_at ASC`,
       [propertyId],
     );
     return result.rows;
@@ -83,7 +85,7 @@ export class MediaService {
 
   async listByUnit(unitId: string) {
     const result = await this.db.query(
-      `SELECT * FROM public.media WHERE unit_id = $1 ORDER BY position ASC, created_at ASC`,
+      `SELECT * FROM public.media WHERE unit_id = $1 AND type <> 'tour_3d' ORDER BY position ASC, created_at ASC`,
       [unitId],
     );
     return result.rows;
@@ -93,6 +95,7 @@ export class MediaService {
     const result = await this.db.query(`SELECT * FROM public.media WHERE media_id = $1`, [mediaId]);
     if (!result.rows[0]) throw new NotFoundException('Media not found');
     const media = result.rows[0];
+    if (media.type === 'tour_3d') throw new ForbiddenException('Virtual tours are managed by Annorent');
 
     if (media.property_id) {
       const p = await this.db.query(
