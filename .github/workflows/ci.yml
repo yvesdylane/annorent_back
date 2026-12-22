@@ -54,7 +54,8 @@ jobs:
           node dist/main.js > api.log 2>&1 &
           curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:4000/properties
       - name: End-to-end tests
-        run: npm run test:e2e
+        # One file at a time: they share the database, and some compare its totals.
+        run: npm run test:e2e -- --no-file-parallelism
         env:
           E2E_API_URL: http://127.0.0.1:4000
           E2E_ADMIN_EMAIL: ci-admin@annorent.test
