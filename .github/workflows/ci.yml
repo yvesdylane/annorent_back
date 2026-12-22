@@ -1,0 +1,102 @@
+# Check every pull request and every push to main; once main passes, publish it to
+# https://annorent.code-alchemists.dev. So: merge a pull request that passes, and it goes live.
+#
+# Secrets (Settings > Secrets and variables > Actions):
+#   DEPLOY_SSH_KEY      private key used only for this. On the server its public half can
+#                       only run /srv/annorent/deploy.sh for this app, nothing else.
+#   DEPLOY_HOST         server address
+#   DEPLOY_USER         SSH user on the server
+#   DEPLOY_KNOWN_HOSTS  the server's host key, so the deploy only talks to our server
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: annorent
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d annorent" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      # A throwaway database and admin that exist only during this job.
+      DB_CONNECTION_STRING: postgresql://postgres:ci@127.0.0.1:5432/annorent
+      ADMIN_EMAILS: ci-admin@annorent.test
+      ADMIN_PASSWORD: ci-admin-password
+      PORT: 4000
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - name: Start the API
+        run: |
+          node dist/main.js > api.log 2>&1 &
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:4000/properties
+      - name: End-to-end tests
+        run: npm run test:e2e
+        env:
+          E2E_API_URL: http://127.0.0.1:4000
+          E2E_ADMIN_EMAIL: ci-admin@annorent.test
+          E2E_ADMIN_PASSWORD: ci-admin-password
+      - name: API log
+        if: failure()
+        run: tail -n 100 api.log
+
+  deploy:
+    name: Deploy to server
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+      # Read-only and valid for this job only: the server uses it once to fetch the code.
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check deploy secrets
+        run: |
+          missing=""
+          for name in DEPLOY_SSH_KEY DEPLOY_HOST DEPLOY_USER DEPLOY_KNOWN_HOSTS; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            exit 1
+          fi
+      - name: Deploy the tested commit
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key)
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$GITHUB_TOKEN" | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
+      - name: Check the public site
+        run: curl -fsS --retry 5 --retry-delay 3 --retry-all-errors -o /dev/null https://annorent.code-alchemists.dev/api/backend/properties
